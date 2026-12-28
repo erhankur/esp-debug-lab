@@ -1,0 +1,584 @@
+{
+  "source": "https://github.com/espressif/openocd-esp32/issues/",
+  "follows": [
+    "Failed to get flash mappings \\(",
+    "Could not get flash mapping \\(",
+    "Failed to probe flash, size 0 KB",
+    "auto_probe failed",
+    "Connect failed\\. Consider setting up a gdb-attach event",
+    "attempted 'gdb' connection rejected",
+    "Programming Failed"
+  ],
+  "ids": {
+    "0000cc25": "esp32c2", "00005c25": "esp32c3", "00017c25": "esp32c5", "0000dc25": "esp32c6", "00014c25": "esp32c61",
+    "00010c25": "esp32h2", "00019c25": "esp32h21", "0001cc25": "esp32h4", "00012c25": "esp32p4", "00020c25": "esp32s31"
+  },
+  "steps": {
+    "connect": [
+      {"line": "Base speed|clock speed", "text": "The USB adapter answered."},
+      {"line": "JTAG tap: (esp32\\w*)\\.\\S+ tap/device found", "text": "The $1 answered on the JTAG wires."},
+      {"line": "\\[(esp32[\\w.]*)\\] (?:Examination succeed|Examined RISC-V core)", "text": "OpenOCD could examine the core $1."},
+      {"line": "accepting 'gdb' connection", "text": "GDB connected, so OpenOCD had to look at the flash first."}
+    ],
+    "helper": [
+      {"line": "Stub loaded in ([\\d.]+) ms", "text": "The flash helper was loaded into the RAM in $1 ms."},
+      {"line": "Algorithm start @", "text": "The helper was started."},
+      {"line": "Got algorithm RC 0x0$", "text": "The helper ran and came back, so JTAG, the CPU and the RAM worked."}
+    ]
+  },
+  "ends": [
+    {"line": "attempted 'gdb' connection rejected|Connect failed\\. Consider setting up", "text": "GDB could not connect"},
+    {"line": "Programming Failed", "text": "The app could not be written"}
+  ],
+  "codes": {
+    "ERROR_FAIL": "It only says that something failed. The lines before it say what.",
+    "ERROR_WAIT": "The chip or the adapter was still busy.",
+    "ERROR_TIMEOUT_REACHED": "The time was over before an answer came.",
+    "ERROR_JTAG_QUEUE_FAILED": "The transfers to the adapter failed.",
+    "ERROR_JTAG_DEVICE_ERROR": "The adapter reported an error.",
+    "ERROR_JTAG_INIT_FAILED": "The JTAG connection could not be set up.",
+    "ERROR_TARGET_TIMEOUT": "The chip did not get there in time.",
+    "ERROR_TARGET_NOT_HALTED": "The chip was running, and this needs a halted one.",
+    "ERROR_TARGET_FAILURE": "The chip could not do what was asked.",
+    "ERROR_TARGET_UNALIGNED_ACCESS": "The address does not fit the size of the access.",
+    "ERROR_TARGET_DATA_ABORT": "The chip refused the access to this address.",
+    "ERROR_TARGET_RESOURCE_NOT_AVAILABLE": "Something that exists only a few times was used up, such as triggers or RAM for the helper.",
+    "ERROR_TARGET_NOT_EXAMINED": "OpenOCD could not examine this core before.",
+    "ERROR_FLASH_OPERATION_FAILED": "The flash was not erased or written as asked.",
+    "ERROR_FLASH_BANK_NOT_PROBED": "OpenOCD has not found out yet what flash there is.",
+    "ERROR_FLASH_DST_OUT_OF_BANK": "The address is behind the end of the flash.",
+    "ESP_STUB_ERR_FAIL": "The helper only says that something failed.",
+    "ESP_STUB_ERR_NOT_SUPPORTED": "The helper does not know this for this chip.",
+    "ESP_STUB_ERR_INFLATE": "The compressed data could not be unpacked.",
+    "ESP_STUB_ERR_NOT_ENOUGH_DATA": "Less data came than announced.",
+    "ESP_STUB_ERR_TOO_MUCH_DATA": "More data came than announced.",
+    "ESP_STUB_ERR_INVALID_IMAGE": "There is no valid app at the address where the helper looked.",
+    "ESP_STUB_ERR_INVALID_PARTITION": "A partition ends behind the end of the flash.",
+    "ESP_STUB_ERR_INVALID_APP_MAGIC": "The app does not begin with the mark that every app has.",
+    "ESP_STUB_ERR_FLASH_SIZE": "The helper could not tell the size of the flash.",
+    "ESP_STUB_ERR_READ_PARTITION": "The partition table could not be read.",
+    "ESP_STUB_ERR_READ_APP_SEGMENT": "A part of the app could not be read.",
+    "ESP_STUB_ERR_READ_APP_IMAGE_HEADER": "The beginning of the app could not be read.",
+    "ESP_STUB_ERR_TIMEOUT": "The flash did not get ready in time.",
+    "ESP_STUB_ERR_FLASH_ID": "The helper does not know the ID that the flash gave."
+  },
+  "problems": [
+    {
+      "id": "flash-size",
+      "title": "OpenOCD could not read the size of the flash chip",
+      "steps": ["connect", "helper"],
+      "lines": [
+        "Failed to get flash maps \\(-9\\)",
+        "Failed to get flash maps: \\(0x100\\)",
+        "Failed to get flash maps, result code 0x1!",
+        "Failed to read flash size!",
+        "Failed to get flash size!"
+      ],
+      "means": "OpenOCD ran its flash helper on the chip, and the flash chip did not answer with a size it knows. JTAG itself works. GDB is refused because OpenOCD cannot give it a memory map.",
+      "check": "Run OpenOCD with -c \"esp stub_log on\" after the board file. The helper then prints the flash ID it read. An ID of 0 means that the flash did not answer.",
+      "around": "To debug without flash support, put -c \"set ESP_FLASH_SIZE 0\" before the board file. OpenOCD then cannot write the flash, and there are only hardware breakpoints.",
+      "causes": [
+        {"cause": "GPIO8 is low or not connected at power-on, and the flash helper then uses the wrong flash pins.", "try": "Update OpenOCD to 20260304 or newer, or pull GPIO8 up and power the board off and on.", "chips": ["esp32c3"], "fixed": "20260304", "issues": [389, 358, 294, 241]},
+        {"cause": "The app was just flashed through the built-in USB port. The reset after that does not clear everything in the chip.", "try": "Press the reset button or power the board off and on. Flashing with esptool and --after watchdog-reset, or with OpenOCD, also avoids it.", "chips": ["esp32c3"], "issues": [393]},
+        {"config": {"octal": {"fits": "on", "against": "off"}}, "cause": "The module has octal flash, such as the 32 MB ESP32-S3-WROOM-2, and this OpenOCD reads its ID wrongly.", "try": "Update OpenOCD to 20260702 or newer.", "chips": ["esp32s3"], "fixed": "20260702", "issues": [334]},
+        {"cause": "The program on the chip leaves the flash in a state that the helper cannot handle. This was seen with MicroPython, and the issue is still open.", "try": "Try the latest OpenOCD. If it fails too, debug without flash support as described below.", "chips": ["esp32s3"], "issues": [366]}
+      ]
+    },
+    {
+      "id": "flash-app",
+      "title": "OpenOCD found no valid app in the flash",
+      "steps": ["connect", "helper"],
+      "lines": [
+        "Failed to get flash maps \\((-[678]|4294967290|429496728[89])\\)",
+        "Application image is invalid!",
+        "Invalid magic number in app image!",
+        "Invalid partition! One of the partition size",
+        "Failed to get flash maps, result code 0x[24578abc]!",
+        "Invalid partition\\. Size exceeds",
+        "Unknown magic number in (partition table|probe header|MCUboot program header)",
+        "Too many flash mappings \\d+! Must be"
+      ],
+      "follows": [
+        "Please adjust 'appimage_offset'"
+      ],
+      "means": "OpenOCD looks for a partition table at 0x8000 and takes the first app in it, to know which part of the flash is code. What it found there is no app. This is normal on a chip that has not been flashed yet, and flashing still works.",
+      "causes": [
+        {"cause": "The flash is empty, or only the app was written, without the bootloader and the partition table.", "try": "Flash all of it with idf.py flash, or in OpenOCD with program_esp_bins <build folder> flasher_args.json verify reset.", "issues": [168, 302, 260]},
+        {"config": {"partitionTable": {"fits": "^(?!0x8000$)"}}, "cause": "The partition table is not at 0x8000, or the app to debug is not the first one.", "try": "Add -c \"init; halt; esp appimage_offset 0x20000\" after the board file, with the address of your app. It is the address of the app, not of the partition table.", "issues": [319, 273], "links": ["https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/jtag-debugging/tips-and-quirks.html"]},
+        {"cause": "The program was not built with ESP-IDF, for example with Zephyr, and has another layout.", "try": "Flash it with its own tool, such as west flash, and start OpenOCD with -c \"set ESP_FLASH_SIZE 0\" before the board file.", "issues": [350, 388]},
+        {"cause": "The chip is in download mode, and this OpenOCD then reads the flash wrongly.", "try": "Update OpenOCD to 20251212 or newer, or start the board normally.", "chips": ["esp32p4"], "fixed": "20251212", "issues": [376]}
+      ]
+    },
+    {
+      "id": "flash-helper",
+      "title": "The flash helper failed without giving a reason",
+      "steps": ["connect", "helper"],
+      "lines": [
+        "Failed to get flash maps \\((-1|4294967295)\\)"
+      ],
+      "follows": [
+        "Failed to get flash size!"
+      ],
+      "means": "OpenOCD ran its flash helper on the chip, and the helper only reported a general error. Releases before 20240726 also say this when they cannot read the flash size.",
+      "check": "Run OpenOCD with -c \"esp stub_log on\" after the board file. The helper then prints what it does.",
+      "around": "To debug without flash support, put -c \"set ESP_FLASH_SIZE 0\" before the board file. OpenOCD then cannot write the flash, and there are only hardware breakpoints.",
+      "causes": [
+        {"config": {"octal": {"fits": "on", "against": "off"}}, "cause": "The module has octal flash, such as the 32 MB ESP32-S3-WROOM-2, and this OpenOCD reads its ID wrongly.", "try": "Update OpenOCD to 20260702 or newer.", "chips": ["esp32s3"], "fixed": "20260702", "issues": [334]},
+        {"cause": "This OpenOCD is old. Later releases fixed several flash problems and give a more exact reason.", "try": "Update OpenOCD and try again.", "fixed": "20240726", "issues": [344]},
+        {"cause": "The variable OPENOCD_SCRIPTS still points to the scripts of another OpenOCD release.", "try": "Remove the variable, or let it point to the scripts of the OpenOCD you start.", "issues": [276]},
+        {"cause": "GPIO8 is low or not connected at power-on, and the flash helper then uses the wrong flash pins.", "try": "Update OpenOCD to 20260304 or newer, or pull GPIO8 up and power the board off and on.", "chips": ["esp32c3"], "fixed": "20260304", "issues": [241]}
+      ]
+    },
+    {
+      "id": "usb-access",
+      "title": "No permission to open the USB device",
+      "steps": ["connect"],
+      "lines": [
+        "LIBUSB_ERROR_ACCESS"
+      ],
+      "follows": [
+        "could not find or open device!",
+        "unable to open ftdi device",
+        "no device found"
+      ],
+      "over": "JTAG tap: esp32\\S+ tap/device found",
+      "harmless": "OpenOCD opened a chip after this line, so it was about another USB device.",
+      "means": "The debug adapter is connected, but the system does not let OpenOCD open it. That flashing works says nothing here, since the serial port has its own permissions.",
+      "causes": [
+        {"cause": "On Linux, the udev rules of OpenOCD are missing, or your user is not in the group they name.", "try": "Copy 60-openocd.rules to /etc/udev/rules.d, add your user to the group plugdev, and plug the board in again.", "issues": [262, 163, 106], "links": ["https://github.com/espressif/openocd-esp32/blob/master/contrib/60-openocd.rules"]},
+        {"cause": "Another program is using the adapter, such as an OpenOCD that is still running.", "try": "Close the other OpenOCD or IDE session."}
+      ]
+    },
+    {
+      "id": "usb-driver",
+      "title": "Windows has no driver that OpenOCD can use for this device",
+      "steps": ["connect"],
+      "lines": [
+        "LIBUSB_ERROR_NOT_FOUND",
+        "LIBUSB_ERROR_NOT_SUPPORTED"
+      ],
+      "follows": [
+        "could not find or open device!",
+        "unable to open ftdi device",
+        "no device found"
+      ],
+      "over": "JTAG tap: esp32\\S+ tap/device found",
+      "harmless": "OpenOCD opened a chip after this line, so you can ignore it. Older releases print it on Windows even when all is well.",
+      "means": "The debug adapter is connected, but its JTAG interface has the wrong driver or none. The serial port of the same device can still work, because it has its own driver.",
+      "causes": [
+        {"cause": "The JTAG interface of the built-in USB port has no WinUSB driver.", "try": "Install Espressif's driver as the ESP-IDF guide describes. It belongs to interface 2 of the device 303A:1001, not to the serial port.", "issues": [363, 270, 328], "links": ["https://docs.espressif.com/projects/esp-idf/en/latest/esp32c3/api-guides/jtag-debugging/configure-builtin-jtag.html"]},
+        {"cause": "The driver is there, but its registry entry has no DeviceInterfaceGUIDs, so OpenOCD cannot find it.", "try": "Remove the driver and install it again as in the guide.", "issues": [363]},
+        {"cause": "An ESP-Prog or another FTDI adapter still has the serial driver on its JTAG interface.", "try": "Give interface 0 the WinUSB driver with Zadig and leave interface 1 as the serial port.", "issues": [159], "links": ["https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/jtag-debugging/configure-ft2232h-jtag.html"]}
+      ]
+    },
+    {
+      "id": "usb-builtin",
+      "title": "The built-in USB port of the chip was not found",
+      "steps": ["connect"],
+      "lines": [
+        "esp_usb_jtag: could not find or open device!"
+      ],
+      "means": "No USB device with the expected number is connected. The built-in port of a chip is 303A:1001, and an ESP USB Bridge is 303A:1002. The log says which one OpenOCD looked for.",
+      "check": "Look for 303A:1001 with lsusb on Linux, system_profiler SPUSBDataType on macOS, or in the Device Manager on Windows.",
+      "causes": [
+        {"cause": "The cable is in the UART connector. That one goes to a separate serial chip, which can flash but not debug.", "try": "Use the connector named USB. Some boards, such as the ESP32-C3-DevKitC-02 and the DevKitM-1, have no such connector and need a USB cable wired to the USB pins of the chip.", "issues": [343, 353, 163]},
+        {"cause": "The app uses the USB pins or USB OTG for itself, and the built-in JTAG is off while it runs.", "try": "Hold BOOT, press RESET and release BOOT. In download mode the port comes back, and you can flash another app.", "issues": [219]},
+        {"cause": "The board file is for another adapter, for example the bridge one instead of the builtin one.", "try": "Use the file that ends in -builtin.cfg for the built-in port.", "issues": [303]},
+        {"cause": "On Windows, the driver of the JTAG interface is missing or old.", "try": "Install Espressif's driver as the ESP-IDF guide describes.", "issues": [355], "links": ["https://docs.espressif.com/projects/esp-idf/en/latest/esp32c3/api-guides/jtag-debugging/configure-builtin-jtag.html"]},
+        {"cause": "The built-in JTAG was turned off for good in the eFuses.", "try": "Run espefuse.py summary and look at DIS_USB_JTAG and DIS_USB_SERIAL_JTAG. If one is set, only an external adapter can help."}
+      ]
+    },
+    {
+      "id": "usb-pipe",
+      "title": "The USB device did not answer a simple question",
+      "steps": ["connect"],
+      "lines": [
+        "libusb_get_string_descriptor_ascii\\(\\) failed with ('?LIBUSB_ERROR_PIPE|-9)"
+      ],
+      "follows": [
+        "could not find or open device!"
+      ],
+      "means": "OpenOCD opened the device and asked for its serial number, and the device refused. There is no single reason for this.",
+      "causes": [
+        {"cause": "The cable, the hub or the power is bad.", "try": "Use a short data cable straight to the computer."},
+        {"cause": "A pin that decides how the chip starts is not connected.", "try": "Pull GPIO8 and GPIO9 up on an ESP32-C3. Starting in download mode also helped.", "chips": ["esp32c3"], "issues": [278]},
+        {"cause": "The UART chip and the built-in USB port of the board are both connected to the computer.", "try": "Unplug the UART cable and try with the JTAG one alone.", "issues": [278]}
+      ]
+    },
+    {
+      "id": "usb-ftdi",
+      "title": "No ESP-Prog or other FTDI adapter was found",
+      "steps": ["connect"],
+      "lines": [
+        "unable to open ftdi device"
+      ],
+      "means": "The board file you use is for an external FTDI adapter such as the ESP-Prog, and OpenOCD cannot open one.",
+      "causes": [
+        {"cause": "You want to use the built-in USB port of the chip, but the board file is for the ESP-Prog.", "try": "Use the file that ends in -builtin.cfg.", "chips": ["esp32c3", "esp32s3", "esp32c5", "esp32c6", "esp32c61", "esp32h2", "esp32p4"], "issues": [235]},
+        {"cause": "On Windows, the adapter has the wrong driver.", "try": "Give interface 0 the WinUSB driver with Zadig and leave interface 1 as the serial port.", "issues": [159], "links": ["https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/jtag-debugging/configure-ft2232h-jtag.html"]},
+        {"cause": "On Linux, you have no permission for the adapter.", "try": "Copy 60-openocd.rules to /etc/udev/rules.d and plug the adapter in again.", "issues": [91, 106], "links": ["https://github.com/espressif/openocd-esp32/blob/master/contrib/60-openocd.rules"]},
+        {"cause": "The adapter is not connected.", "try": "Check the cable, and that the system lists 0403:6010."}
+      ]
+    },
+    {
+      "id": "jtag-chain",
+      "title": "The chip does not answer on the JTAG wires",
+      "steps": ["connect"],
+      "lines": [
+        "JTAG scan chain interrogation failed: all (ones|zeroes)",
+        "IR capture error; saw",
+        "Trying to use configured scan chain anyway"
+      ],
+      "follows": [
+        "Check JTAG interface, timings",
+        "IR capture error",
+        "configured scan chain",
+        "Bypassing JTAG setup events",
+        "double-check your JTAG setup",
+        "Unexpected idcode after end of chain",
+        "Unexpected OCD_ID",
+        "Unsupported DTM version",
+        "Could not identify target type",
+        "xamination failed",
+        "Target not examined yet",
+        "[Tt]arget not halted",
+        "timed out while waiting for target halted",
+        "Couldn't halt target before SoC reset"
+      ],
+      "means": "The debug adapter works, but nothing sensible comes back from the chip. All ones or all zeroes mean that the data line from the chip never moves.",
+      "causes": [
+        {"cause": "The wires are wrong, loose or too long, or the board has no power.", "try": "Check TDI, TDO, TCK, TMS and ground, and which way round the ribbon cable is. Then try a lower speed with -c \"adapter speed 1000\" after the board file.", "issues": [197, 132, 123], "links": ["https://github.com/espressif/openocd-esp32/wiki/Troubleshooting-FAQ"]},
+        {"cause": "The app uses the JTAG pins for something else. On the ESP32 these are GPIO12 to GPIO15.", "try": "Start the chip in download mode, so that the app does not run, and connect again. Then move the app to other pins.", "issues": [101, 108, 179], "links": ["https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/jtag-debugging/tips-and-quirks.html"]},
+        {"cause": "An external adapter is used on a chip whose JTAG goes to its built-in USB port. The pins work only after an eFuse was burned.", "try": "Use the built-in USB port with the board file that ends in -builtin.cfg. Burning the eFuse cannot be undone.", "chips": ["esp32c3", "esp32s3", "esp32c5", "esp32c6", "esp32c61", "esp32h2", "esp32p4"], "issues": [348, 165]},
+        {"config": {"secure": {"fits": "."}}, "cause": "Secure boot or flash encryption turned JTAG off.", "try": "Run espefuse.py summary and look at the JTAG eFuses. If JTAG is off for good, another board is needed.", "links": ["https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/jtag-debugging/tips-and-quirks.html"]},
+        {"cause": "On Windows, the driver of the FTDI adapter is broken.", "try": "Remove it in the Device Manager and give interface 0 the WinUSB driver again with Zadig.", "issues": [113]}
+      ]
+    },
+    {
+      "id": "jtag-id",
+      "title": "Another chip answered than the board file expects",
+      "steps": ["connect"],
+      "lines": [
+        "JTAG tap: \\S+ +UNEXPECTED",
+        "JTAG tap: \\S+ +expected \\d+ of \\d+"
+      ],
+      "follows": [
+        "Unsupported DTM version",
+        "Could not identify target type",
+        "expected \\d+ of \\d+",
+        "Check JTAG interface, timings",
+        "configured scan chain",
+        "IR capture error",
+        "Unexpected OCD_ID",
+        "Unexpected idcode after end of chain",
+        "xamination failed",
+        "Target not examined yet"
+      ],
+      "means": "OpenOCD read an ID from the chip that does not belong to the chip in the board file.",
+      "causes": [
+        {"cause": "The board file is for another chip.", "try": "Use the board file of your chip. An ESP32 with one core, such as the ESP32-SOLO-1, needs target/esp32-solo-1.cfg.", "issues": [66]},
+        {"cause": "The ID is damaged on the way, by long wires or a high speed.", "try": "Try shorter wires, or a lower speed with -c \"adapter speed 1000\" after the board file.", "issues": [123]}
+      ]
+    },
+    {
+      "id": "examine",
+      "title": "OpenOCD could not examine the chip",
+      "steps": ["connect"],
+      "lines": [
+        "Unsupported DTM version",
+        "Could not identify target type",
+        "xamination failed",
+        "Unexpected OCD_ID",
+        "Target not examined yet"
+      ],
+      "follows": [
+        "Unsupported DTM version",
+        "Could not identify target type",
+        "Unexpected OCD_ID",
+        "[Tt]arget not halted",
+        "Failed DMI"
+      ],
+      "means": "The debug part of a core gave no valid answer. The line says which core. Nothing can be done with that core until this works.",
+      "causes": [
+        {"config": {"cores": {"fits": "one", "against": "all"}}, "cause": "Only the second core fails, since the app does not use it or the module has only one.", "try": "Put -c \"set ESP_ONLYCPU 1\" before the board file. For an ESP32-SOLO-1 use target/esp32-solo-1.cfg.", "chips": ["esp32", "esp32s3"], "issues": [371, 66]},
+        {"config": {"cores": {"fits": "one", "against": "all"}}, "cause": "The app does not use the second core, and this OpenOCD cannot leave it out.", "try": "Update OpenOCD to 20251212 or newer, or put -c \"set ESP_ONLYCPU 1\" before the board file.", "chips": ["esp32p4"], "fixed": "20251212", "issues": [377]},
+        {"config": {"sleep": {"fits": "on"}}, "cause": "The chip sleeps.", "try": "Turn light sleep off while you debug, or keep the chip awake while USB is connected with CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION, where your ESP-IDF has it. To reach the chip now, start it in download mode.", "issues": [393]},
+        {"cause": "The app resets the chip again and again.", "try": "Start the chip in download mode and connect again."},
+        {"cause": "The USB driver or OpenOCD itself is old.", "try": "Update both.", "issues": [355, 238]}
+      ]
+    },
+    {
+      "id": "stub-run",
+      "title": "The flash helper did not finish",
+      "steps": ["connect", "helper"],
+      "replaces": "not-halted",
+      "lines": [
+        "Algorithm run failed \\(-",
+        "Failed to run flasher stub \\(-",
+        "Failed to (wait|start) algorithm \\(-",
+        "Algorithm timed out after",
+        "_wait_algorithm: not halted",
+        "not halted \\d+, pc 0x",
+        "already running an algorithm"
+      ],
+      "follows": [
+        "Algorithm run fai",
+        "flasher stub \\(",
+        "(wait|start) algorithm",
+        "Algorithm timed out",
+        "not halted",
+        "timed out while waiting for target halted",
+        "already running an algorithm",
+        "Failed to (erase|write|verify|read) ",
+        "Failed to get flash size!",
+        "[Ff]ailed to write memory",
+        "Programming Failed"
+      ],
+      "means": "For every work on the flash, OpenOCD loads a small helper program into the chip and waits for it to end. It got stuck or crashed.",
+      "check": "Run OpenOCD with -c \"esp stub_log on\" after the board file. The helper then prints how far it came.",
+      "causes": [
+        {"cause": "The helper raises the clock of the chip to flash faster, and some boards do not bear that.", "try": "Add no_clock_boost to the program_esp or program_esp_bins command.", "issues": [335, 365, 289]},
+        {"cause": "The board file sets the wrong flash voltage.", "try": "Use the 3.3V board file unless the module really has 1.8V flash.", "chips": ["esp32"], "issues": [166]},
+        {"cause": "A boot pin is held at the wrong level or not connected.", "try": "Compare the boot pins with the data sheet, above all those your board uses for something else.", "issues": [308]},
+        {"cause": "The chip is in download mode, and this OpenOCD cannot read its flash there.", "try": "Update OpenOCD to 20251212 or newer, or start the board normally.", "chips": ["esp32p4"], "fixed": "20251212", "issues": [376]},
+        {"config": {"flashSize": {"fits": "^[12]MB$", "against": "."}}, "cause": "The app was built for 2 MB of flash, which this OpenOCD does not handle.", "try": "Update OpenOCD to 20240726 or newer, or set the flash size to 4 MB in menuconfig if the chip has that much.", "chips": ["esp32c6", "esp32h2"], "fixed": "20240726", "issues": [315]},
+        {"config": {"protection": {"fits": "on", "against": "off"}}, "cause": "The app protects its memory, so the helper cannot run there. This OpenOCD does not reset the chip to end that.", "try": "Update OpenOCD, or start it with -c \"init; reset halt\" after the board file, or turn CONFIG_ESP_SYSTEM_MEMPROT_FEATURE off in menuconfig.", "chips": ["esp32c3", "esp32s2"], "fixed": "20211111", "issues": [183]},
+        {"cause": "The app that runs disturbs the helper.", "try": "Start the chip in download mode and try again.", "issues": [63]},
+        {"cause": "The power is too weak, and the chip resets while it flashes.", "try": "Try another cable, USB port or supply.", "issues": [322]}
+      ]
+    },
+    {
+      "id": "usb-lost",
+      "title": "The USB connection to the adapter broke",
+      "steps": ["connect"],
+      "lines": [
+        "missing data from bitq interface",
+        "usb sent only \\d+ out of",
+        "libusb_bulk_(read|write) error",
+        "dmi_scan failed",
+        "Failed to exec JTAG queue",
+        "LIBUSB_ERROR_NO_DEVICE",
+        "failed to revive USB device",
+        "Failed to (send|receive) data (to|from) device: LIBUSB_ERROR_TIMEOUT"
+      ],
+      "follows": [
+        "bitq interface",
+        "usb sent only",
+        "libusb_",
+        "dmi_scan",
+        "scan failed on TAP",
+        "polling failed!",
+        "JTAG queue",
+        "Failed DMI",
+        "[Tt]arget not halted",
+        "xamination failed",
+        "timed out",
+        "device not found!",
+        "Failed to run flasher stub",
+        "Failed to read"
+      ],
+      "means": "OpenOCD was talking to the chip, and then the USB transfers failed. With the built-in USB port, the chip itself is the adapter, so whatever stops the chip also stops the connection.",
+      "causes": [
+        {"cause": "The chip was reset, unplugged or switched off while OpenOCD ran.", "try": "Start OpenOCD again. Newer releases connect again by themselves after a reset.", "issues": [316, 176]},
+        {"cause": "The app resets the chip again and again, for example by a watchdog.", "try": "Start OpenOCD with -c \"init; reset halt\" after the board file, so that the app does not run.", "issues": [342]},
+        {"config": {"sleep": {"fits": "on"}}, "cause": "The app goes to sleep.", "try": "Turn light sleep off while you debug, or keep the chip awake while USB is connected with CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION, where your ESP-IDF has it. To reach the chip now, start it in download mode.", "issues": [72]},
+        {"cause": "The app uses the USB pins.", "try": "Start the chip in download mode and connect again."},
+        {"cause": "The cable, the hub or the USB port of the computer is bad.", "try": "Use a short data cable straight to another port.", "issues": [182, 338]}
+      ]
+    },
+    {
+      "id": "not-halted",
+      "title": "The chip was not halted",
+      "steps": ["connect"],
+      "lines": [
+        "timed out while waiting for target halted",
+        "[Tt]arget not halted",
+        "Hart is not halted",
+        "not halted \\((gdb fileio|add breakpoint)\\)",
+        "Couldn't halt target before SoC reset",
+        "Timed out waiting for CPU to be reset",
+        "can't add breakpoint: target running"
+      ],
+      "follows": [
+        "not halted",
+        "not HALTED",
+        "timed out while waiting for target halted",
+        "target running"
+      ],
+      "means": "The command needs a halted chip, and the chip was running or did not react to the request to halt.",
+      "causes": [
+        {"cause": "The chip was simply running.", "try": "Send halt first, then the command again."},
+        {"cause": "The connection is not reliable.", "try": "Use a short cable without a hub. With an external adapter, try a lower speed.", "issues": [338, 123]},
+        {"cause": "The app uses the JTAG pins for something else.", "try": "Start the chip in download mode and connect again.", "issues": [109, 101]},
+        {"cause": "The app resets the chip again and again.", "try": "Start OpenOCD with -c \"init; reset halt\" after the board file.", "issues": [342]}
+      ]
+    },
+    {
+      "id": "breakpoint-flash",
+      "title": "A breakpoint in flash could not be set",
+      "steps": ["connect", "helper"],
+      "lines": [
+        "Failed to write breakpoint instruction",
+        "Failed to add SW breakpoint!",
+        "can't add breakpoint: unknown reason",
+        "Can not set BP outside of IROM"
+      ],
+      "follows": [
+        "SW breakpoint",
+        "add breakpoint(?!: resource not available)"
+      ],
+      "means": "A software breakpoint changes the program in the flash. For that OpenOCD must know where in the flash the code is, and it did not or could not write there.",
+      "around": "Hardware breakpoints need no flash. Set one with bp <address> 2 hw, or with hbreak in GDB.",
+      "causes": [
+        {"config": {"partitionTable": {"fits": "^(?!0x8000$)"}}, "cause": "OpenOCD looks at the wrong app, because the partition table or the app is at another address.", "try": "Add -c \"init; halt; esp appimage_offset 0x20000\" after the board file, with the address of your app.", "issues": [115, 319, 256]},
+        {"cause": "The app on the chip is not the one that GDB has loaded.", "try": "Build and flash again, and give GDB the ELF file of that build.", "issues": [293, 256]},
+        {"config": {"flashMode": {"fits": "^QIO$", "against": "^(DIO|DOUT|OPI)$"}}, "cause": "The flash runs in QIO mode, which the helper does not handle well. The issue is still open.", "try": "Set the flash mode to DIO in menuconfig.", "chips": ["esp32", "esp32s3"], "issues": [326]}
+      ]
+    },
+    {
+      "id": "breakpoint-count",
+      "title": "No hardware breakpoint is left",
+      "steps": ["connect"],
+      "lines": [
+        "No free slots to add HW breakpoint",
+        "can't add breakpoint: resource not available"
+      ],
+      "means": "The chip has only a few places for breakpoints and watchpoints, and all of them are taken.",
+      "causes": [
+        {"cause": "Too many breakpoints and watchpoints are set. GDB and the IDE set some of their own.", "try": "Remove one. The command bp lists them, and rbp all removes all."},
+        {"cause": "Flash support is off, so breakpoints in flash also need a place in hardware.", "try": "Leave out ESP_FLASH_SIZE 0 if flash support works on your board."}
+      ]
+    },
+    {
+      "id": "breakpoint-remove",
+      "title": "A breakpoint could not be removed",
+      "steps": ["connect"],
+      "lines": [
+        "could not remove breakpoint",
+        "[Ff]ailed to remove breakpoint"
+      ],
+      "follows": [
+        "remove breakpoint"
+      ],
+      "means": "OpenOCD could not take a breakpoint back. If it was one in flash, the changed program can still be there.",
+      "causes": [
+        {"cause": "OpenOCD ended before GDB did. The VS Code extension had this fault.", "try": "Update the ESP-IDF extension to 2.3.0 or newer, and end GDB before OpenOCD.", "issues": [395]},
+        {"cause": "Breakpoints in flash fail in some apps on the ESP32-P4. The issue is still open.", "try": "Debug with -c \"set ESP_FLASH_SIZE 0\" before the board file. There are then at most three breakpoints.", "chips": ["esp32p4"], "issues": [364]},
+        {"cause": "The changed program is still in the flash.", "try": "Flash the app again."}
+      ]
+    },
+    {
+      "id": "flash-off",
+      "title": "Flash support is turned off",
+      "steps": ["connect"],
+      "lines": [
+        "ESP flash support is disabled",
+        "ESP flash programming is not supported"
+      ],
+      "means": "OpenOCD does not touch the flash. It cannot write an app, and there are only hardware breakpoints.",
+      "causes": [
+        {"cause": "OpenOCD was started with ESP_FLASH_SIZE 0.", "try": "Leave that option out, or flash with idf.py flash.", "links": ["https://github.com/espressif/openocd-esp32/wiki/Troubleshooting-FAQ"]},
+        {"cause": "This OpenOCD has no flash support for the chip yet.", "try": "Flash with idf.py flash, or try a newer OpenOCD.", "links": ["https://github.com/espressif/openocd-esp32/wiki/Troubleshooting-FAQ"]}
+      ]
+    },
+    {
+      "id": "apptrace",
+      "title": "Application tracing found no trace data on the chip",
+      "steps": ["connect"],
+      "lines": [
+        "Failed to get max trace block size"
+      ],
+      "follows": [
+        "Failed to init cmd ctx"
+      ],
+      "means": "The app tells OpenOCD where its trace data is only once, while it starts.",
+      "causes": [
+        {"cause": "The app had already started when OpenOCD connected.", "try": "Reset the chip while OpenOCD is connected, then start the trace.", "issues": [188]}
+      ]
+    },
+    {
+      "id": "symbols",
+      "title": "GDB has not sent the FreeRTOS symbols",
+      "steps": [],
+      "expected": "once",
+      "harmless": "OpenOCD looks for the FreeRTOS tasks as soon as GDB connects, before GDB has sent it the addresses. It says nothing about the chip or the app.",
+      "lines": [
+        "No symbols for FreeRTOS!"
+      ],
+      "means": "OpenOCD needs the addresses of the FreeRTOS variables to list the tasks, and GDB has them from the ELF file. This came again while the same GDB was connected, so OpenOCD still did not have them. The tasks are missing in GDB, but the rest can work.",
+      "causes": [
+        {"cause": "GDB has not loaded the ELF file of the app.", "try": "Start GDB with the ELF file from the build folder, or load it with the file command of GDB before you connect."}
+      ]
+    },
+    {
+      "id": "symbol-table",
+      "title": "The FreeRTOS table of the app is not in memory",
+      "steps": [],
+      "over": "Detected FreeRTOS version",
+      "harmless": "The chip was stopped before the app had loaded its data, such as right after a reset. OpenOCD found the table later, so all is well.",
+      "lines": [
+        "esp_symbols table size \\(\\d+\\) is (bigger than expected|not valid)"
+      ],
+      "means": "An ESP-IDF app keeps a small table in its memory that tells OpenOCD how to find the tasks. At the address from the ELF file there was something else, so the tasks are missing in GDB.",
+      "causes": [
+        {"cause": "The chip was stopped before the app had loaded its data, such as right after a reset.", "try": "Let the app run up to app_main, for example with thb app_main and continue in GDB. The warning then does not come again."},
+        {"cause": "The ELF file in GDB is not that of the app on the chip.", "try": "If the warning still comes after the app has started, flash the app of this build, or give GDB the ELF file of the app on the chip."}
+      ]
+    },
+    {
+      "id": "protection",
+      "title": "The app was started again because GDB connected",
+      "steps": [],
+      "expected": "always",
+      "harmless": "The app protects its memory, and OpenOCD can end that only with a reset. It does so each time GDB connects to a protected app, so what the app did before is lost. To look at a running app without the reset, turn CONFIG_ESP_SYSTEM_MEMPROT off in menuconfig while you debug. Older releases of ESP-IDF call it CONFIG_ESP_SYSTEM_MEMPROT_FEATURE or CONFIG_ESP_SYSTEM_PMP_IDRAM_SPLIT.",
+      "lines": [
+        "Memory protection is enabled\\. Reset target"
+      ]
+    },
+    {
+      "id": "memory-way",
+      "title": "One way to read the memory did not work",
+      "steps": [],
+      "expected": "always",
+      "harmless": "OpenOCD has several ways to reach the memory. This one did not work, for example because the chip was running, so OpenOCD tried the next. Only if none works, it also prints an error with the address.",
+      "lines": [
+        "Failed to (read|write) memory via (program buffer|system bus|abstract access)"
+      ]
+    },
+    {
+      "id": "memory-zero",
+      "title": "There is no memory near address 0",
+      "steps": [],
+      "expected": "always",
+      "harmless": "Something asked for an address close to 0, where the chip has no memory. Most often it is GDB, which looks for the caller of code that it does not know, such as the ROM after a reset.",
+      "lines": [
+        "Failed to read memory \\(addr=0x[0-9a-f]{1,3}\\)"
+      ]
+    },
+    {
+      "id": "stub-image",
+      "title": "The app has no flash helper of its own",
+      "steps": [],
+      "expected": "always",
+      "harmless": "OpenOCD looked for a flash helper in the app and found none that fits, so it loads its own. That takes a little longer. CONFIG_ESP_DEBUG_INCLUDE_OCD_STUB_BINS in menuconfig puts one into the app.",
+      "lines": [
+        "Installed stub code magic_num"
+      ],
+      "follows": [
+        "Expected stub code magic_num"
+      ]
+    },
+    {
+      "id": "port",
+      "title": "Another program uses the port",
+      "steps": ["connect"],
+      "lines": [
+        "couldn't bind "
+      ],
+      "means": "OpenOCD waits for GDB and telnet on fixed ports of the computer, and one of them is taken.",
+      "causes": [
+        {"cause": "Another OpenOCD is still running, often one that an IDE started.", "try": "End it, or choose another port, for example with -c \"gdb port 3334\"."}
+      ]
+    }
+  ]
+}

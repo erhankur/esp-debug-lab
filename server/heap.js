@@ -1,0 +1,249 @@
+// Finds the blocks of the heaps of ESP-IDF in the RAM of a halted chip, and who points to each.
+// ESP-IDF keeps a list of heaps, and each heap is a row of blocks that begin with their size.
+'use strict';
+
+const overhead = 4; // Each block has its size before its data.
+const holders = [0xcdcd, 0xabab]; // What the two cores write into a spinlock. An app for one core uses none.
+const [psram, rtcram] = [1 << 10 | 1 << 21, 1 << 15];
+// The allocator in the ROM of these chips keeps no size of its own data, which is always the same.
+const fixed = { esp32c2: 1604, esp32c6: 1736, esp32h2: 1736 };
+const [head, tail] = [0xabba1234, 0xbaad5678]; // What heap poisoning writes around the data of a block.
+const hex = (value) => `0x${value.toString(16).padStart(8, '0')}`;
+
+// The heaps with their blocks, or null if the app has not made them yet. `layout` has the places of
+// the fields of heap_t, which depend on the settings of the app. A heap whose blocks cannot be
+// followed to its end has a `problem` and the blocks up to there.
+function readHeaps({ chip, ram, address }, list, layout) {
+  const word = (place) => (place % 4 === 0 && place >= address && place + 4 <= address + ram.length ? ram.readUInt32LE(place - address) : null);
+  const heaps = [];
+  const seen = new Set();
+  let at = word(list);
+  if (!at) return null;
+  for (; at; at = word(at + layout.next)) {
+    const again = seen.has(at) || seen.size === 32;
+    seen.add(at);
+    const [caps, start, end, lock, handle] = ['caps', 'start', 'end', 'lock', 'heap'].map((name) => word(at + layout[name]));
+    if (again || start === null || end === null || handle === null || end <= start) {
+      heaps.push({ name: 'Heap', start: at, size: 0, blocks: [], problem: `The list of heaps is broken at ${hex(at)}.` });
+      break;
+    }
+    const all = caps | word(at + layout.caps + 4) | word(at + layout.caps + 8);
+    const heap = { name: all & psram ? 'PSRAM' : all & rtcram ? 'RTC RAM' : 'RAM', start, size: end - start, blocks: [], problem: null };
+    heaps.push(heap);
+    if (start < address || end > address + ram.length) heap.unread = true;
+    else if (handle) walk(heap, end, handle, lock);
+    else heap.problem = 'ESP-IDF has not opened this heap yet.';
+  }
+  // ESP-IDF can make a heap inside a block of another one, as it does to keep some RAM for DMA.
+  for (const block of heaps.flatMap((heap) => heap.blocks)) {
+    if (!block.free && heaps.some(({ start }) => start >= block.address && start < block.address + block.size)) block.heap = true;
+  }
+  return heaps;
+
+  function walk(heap, end, handle, lock) {
+    const { start, blocks } = heap;
+    const inside = (place) => place >= start && place + 4 <= end;
+    // The allocator keeps its own data in front of the blocks, and all of it has to fit together.
+    const [free, low, pool, control] = [4, 8, 12, 16].map((field) => word(handle + field));
+    const known = handle === start && control === start + 20 && pool === heap.size - 20 && low <= pool;
+    const size = word(control + 28) === control + 36 ? word(control + 20) : fixed[chip];
+    if (!known || !size || size % 4 || !inside(control + size)) {
+      heap.problem = 'This version of ESP-IDF keeps its heap in a way that ESP Debug Lab does not know, or the start of the heap was overwritten.';
+      return;
+    }
+    Object.assign(heap, { free, low });
+    let before = false; // Whether the block before is free, which each block knows of its neighbour.
+    let place = control + size - overhead;
+    for (;;) {
+      const sized = inside(place + 4) ? word(place + 4) : null;
+      const length = sized === null ? 0 : sized - sized % 4;
+      const isFree = Boolean(sized & 1);
+      const last = length === 0;
+      const next = place + length + overhead;
+      if (sized === null || Boolean(sized & 2) !== before || (last ? isFree || place + 8 !== end - end % 4 : length < 12 || next + 8 > end)) {
+        heap.damage = { kind: 'size', at: place + 4, block: blocks.at(-1) };
+        heap.problem = `The size of a block at ${hex(place + 4)} is wrong, so the blocks after it are not known. Something may have written past the end of the block before it.`;
+        break;
+      }
+      if (last) break;
+      const block = { address: place + 8, size: length, free: isFree };
+      if (!isFree && word(block.address) === head) {
+        const asked = word(block.address + 4);
+        const behind = block.address + 8 + asked - address;
+        block.guard = { asked, good: asked <= length - 12 && ram.readUInt32LE(behind) === tail };
+      }
+      blocks.push(block);
+      before = isFree;
+      place = next;
+    }
+    const holes = blocks.filter((one) => one.free);
+    // The free blocks are in lists, whose links are in the blocks. An app that writes into a block after
+    // it was freed breaks them. A block that free() has not put into its list yet has no links.
+    const headers = new Set(holes.map((one) => one.address - 8));
+    const listed = new Set(holes.map((one) => word(one.address)));
+    for (let head = control; head < control + size; head += 4) listed.add(word(head));
+    const leads = (link) => link === control || headers.has(link) || (heap.damage && link + 4 >= heap.damage.at && link < end);
+    for (const block of holes.filter((one) => listed.has(one.address - 8))) {
+      const at = [block.address, block.address + 4].find((one) => !leads(word(one)));
+      if (at === undefined) continue;
+      heap.damage = { kind: 'link', at, block };
+      heap.problem = `The free block at ${hex(block.address)} was changed after it was freed.`;
+      break;
+    }
+    // malloc() copies such a link into its own list when it gives the block away.
+    const first = word(control + 28) === control + 36 ? word(control + 32) : null;
+    for (let at = first; !heap.damage && at > control && at < control + size; at += 4) {
+      if (leads(word(at))) continue;
+      heap.damage = { kind: 'list', at, control };
+      heap.problem = `A list of free blocks leads to ${hex(word(at))}, where no free block is.`;
+    }
+    // ESP-IDF counts the size words of the free blocks and what is behind the last block as free too.
+    const counted = holes.reduce((sum, one) => sum + one.size + overhead, overhead + end % 4);
+    if (holders.includes(lock)) heap.doubt = 'The chip was halted in the middle of malloc or free.';
+    else if (!heap.problem && counted !== free) heap.doubt = `The blocks have ${counted} free bytes, but ESP-IDF counted ${free}. The chip may have been halted in the middle of malloc or free.`;
+  }
+}
+
+// Says of each block in use who points to it, as `owner`. Its `kind` is stack or task for the memory
+// of a task, global for a variable of the program, block for what only other blocks point to, and
+// tracking for what only the task tracking of ESP-IDF knows, which has a pointer to every block.
+// `from` is that block, and `name` is where the way to it begins, which is a task or a variable as
+// `root` says. It is a hint and no proof, since a number can look like a pointer. `sps` are the stack
+// pointers of the cores.
+function findOwners({ ram, address }, heaps, symbols, tasks = [], sps = []) {
+  const used = heaps.flatMap((heap) => heap.blocks.filter((one) => !one.free && !one.heap)).sort((one, other) => one.address - other.address);
+  const find = (place) => {
+    let [low, high] = [0, used.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (used[middle].address <= place) low = middle + 1;
+      else high = middle;
+    }
+    const block = used[low - 1];
+    // The allocator leaves pointers to the next block behind, and those are the address of the last word of this one.
+    return block && place < block.address + block.size && place !== block.address + block.size - overhead ? block : null;
+  };
+  // The blocks that the words of a piece of memory point to.
+  const targets = (from, size) => {
+    const found = new Map();
+    const end = Math.min(from + size, address + ram.length) - 3;
+    for (let place = Math.max(address, from + (-from & 3)); place < end; place += 4) {
+      const value = ram.readUInt32LE(place - address);
+      const block = find(value);
+      // Settings of ESP-IDF can put up to 12 bytes before what malloc gives.
+      if (block) found.set(block, found.get(block) || value - block.address <= 12);
+    }
+    return found;
+  };
+  const stacks = [];
+  for (const { task, stack, top, end, name } of tasks) {
+    const [control, memory] = [find(task), find(stack)];
+    if (control) control.owner = { kind: 'task', root: 'task', name };
+    if (memory) {
+      memory.owner = { kind: 'stack', root: 'task', name };
+      // What lies below the stack pointer is not in use any more.
+      memory.top = sps.find((sp) => sp >= stack && sp < end) ?? top;
+      stacks.push(memory);
+    }
+  }
+  // Variables do not overlap, so an ELF file whose variables are far larger than the RAM is wrong.
+  let left = 4 * ram.length;
+  // A pointer to the start of a block says more than one into it, and a small variable more than a large one.
+  const best = new Map();
+  const pointing = [];
+  for (const { name, address: place, size, object } of symbols) {
+    // The stack of the interrupts is full of old pointers.
+    if (!object || /^(xIsrStack|task_stats)$/.test(name) || place + size <= address || place >= address + ram.length) continue;
+    left -= Math.min(size, ram.length);
+    if (left < 0) break;
+    const found = targets(place, size);
+    if (found.size) pointing.push([name, place]);
+    for (const [block, exact] of found) {
+      const old = best.get(block);
+      if (!old || (exact && !old.exact) || (exact === old.exact && size < old.size)) best.set(block, { name: name.slice(0, 200), exact, size });
+    }
+  }
+  for (const [block, { name }] of best) block.owner ??= { kind: 'global', root: 'global', name };
+  const follow = (blocks) => {
+    for (const block of blocks) {
+      const from = Math.max(block.address, block.top ?? 0);
+      for (const [next] of targets(from, block.address + block.size - from)) {
+        if (next.owner) continue;
+        next.owner = { ...block.owner, kind: 'block', from: block.address };
+        blocks.push(next);
+      }
+    }
+  };
+  // A stack holds old pointers too, so it is the last place to look.
+  follow(used.filter((one) => one.owner && one.owner.kind !== 'stack'));
+  follow(stacks);
+  const tracking = symbols.find((one) => one.name === 'task_stats');
+  const records = tracking ? [...targets(tracking.address, 4).keys()].filter((one) => !one.owner) : [];
+  for (const block of records) block.owner = { kind: 'tracking', root: 'nobody', name: 'Only task tracking' };
+  follow(records);
+  return pointing;
+}
+
+// What a pointer path in the C code would call this block, such as s_list->next->name.
+function pathOf(block, blocks) {
+  const { decoded, owner } = block;
+  if (!decoded) return owner?.kind === 'global' ? owner.name : null;
+  if (decoded.task !== undefined) return null;
+  const parts = [];
+  for (let one = decoded; one && parts.length < 8; one = blocks.find(({ address }) => address === one.of)?.decoded) {
+    parts.unshift(one.path);
+    if (one.of === undefined) return parts.reduce((all, part) => `${all}${part.startsWith('[') ? '' : '->'}${part}`);
+  }
+  return null;
+}
+
+// The first damage in the heaps, or null. `at` is the damaged word and `kind` says what it is, the guard
+// or the size behind `block`, the head that heap poisoning puts before it, or the link of the freed `block`.
+// A `list` of the allocator has no block, but the place of its data as `control`. `text` is what was written over a guard
+// or a size, if it is text that begins in front of it.
+function damageOf({ ram, address }, heaps) {
+  const blocks = heaps.flatMap((heap) => heap.blocks);
+  const fits = ({ guard, size }) => guard.asked <= size - 12;
+  const spoiled = blocks.find((one) => one.guard?.good === false);
+  const heap = heaps.find((one) => one.damage && one.blocks.length);
+  const { kind, at, block, control } = spoiled ? { ...(fits(spoiled) ? { kind: 'guard', at: (spoiled.address + 8 + spoiled.guard.asked) & ~3 } : { kind: 'head', at: spoiled.address + 4 }), block: spoiled } : heap?.damage ?? {};
+  if (kind === 'list') return { kind, at, text: null, block: null, control };
+  if (!block || at < address || at + 4 > address + ram.length) return null;
+  const readable = (place) => place >= 0 && place < ram.length && ram[place] > 31 && ram[place] < 127;
+  let [from, to] = [at - address, at - address];
+  while (from > block.address - address && readable(from - 1)) from -= 1;
+  while (to < from + 200 && readable(to)) to += 1;
+  const text = (kind === 'guard' || kind === 'size') && from < at - address && to > at - address && to - from >= 4 ? ram.toString('latin1', from, to) : null;
+  return { kind, at, text, block: about(block, blocks) };
+}
+
+const about = (block, blocks) => ({ address: block.address, size: block.guard?.good || block.guard?.asked <= block.size - 12 ? block.guard.asked : block.size, free: block.free, owner: block.owner?.name ?? null, name: pathOf(block, blocks) });
+
+// The block that the app wanted to free although it was free, or null. Its address is still on the
+// stack of the crashed task, whose innermost words come first. Heap poisoning gives the app a later one.
+function freedTwice({ ram, address }, heaps, sp) {
+  const free = new Map(heaps.flatMap((heap) => heap.blocks).filter((one) => one.free).flatMap((one) => [[one.address, one], [one.address + 8, one]]));
+  for (let place = sp - address; place >= 0 && place + 4 <= ram.length && place < sp - address + 1024; place += 4) {
+    const block = free.get(ram.readUInt32LE(place));
+    if (block) return { kind: 'twice', at: block.address - overhead, text: null, block: about(block, []) };
+  }
+  return null;
+}
+
+// Whether a link of the allocator is good, which is the end of a list or a free block that the block
+// behind it knows too. `read` gives a word of the RAM or null.
+async function linked(link, control, read) {
+  if (link === control) return true;
+  const size = link % 4 ? null : await read(link + 4);
+  return Boolean(size & 1) && await read(link + size - size % 4 + overhead) === link;
+}
+
+// Whether a write that was not made by the allocator did damage. The heaps are those before and after it.
+function spoils(at, before, after) {
+  const blocks = (heaps) => heaps.flatMap((heap) => heap.blocks);
+  const own = ({ address, free, guard }) => at === address - overhead || ((free || guard) && (at === address || at === address + 4));
+  const bad = new Set(blocks(after).filter((one) => one.guard?.good === false).map((one) => one.address));
+  return blocks(before).some((one) => own(one) || (one.guard?.good && bad.has(one.address)));
+}
+
+module.exports = { damageOf, findOwners, freedTwice, linked, readHeaps, spoils };

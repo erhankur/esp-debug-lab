@@ -1,0 +1,191 @@
+// Checks how the heaps of a halted app are read and who is said to have a block.
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { damageOf, findOwners, freedTwice, linked, readHeaps, spoils } = require('../server/heap.js');
+const HeapView = require('../web/heap-view.js');
+const { layout, makeHeap } = require('./esp/heap.js');
+
+const base = 0x40800000;
+const list = base + 0x100;
+// A task, a hole, a list of two, a hole, a lost one, and what is left.
+const sizes = [[64, true], [100, false], [32, true], [40, true], [200, false], [24, true], [1000, false]];
+const read = (change = () => {}) => {
+  const made = makeHeap(base, list, sizes);
+  change(made);
+  return { ...made, heaps: readHeaps(made, list, layout) };
+};
+
+test('every block of a heap is found, with the numbers of ESP-IDF', () => {
+  const { heaps, places } = read();
+  assert.equal(heaps.length, 2);
+  const [heap, other] = heaps;
+  assert.deepEqual(heap.blocks, sizes.map(([size, used], index) => ({ address: places[index], size, free: !used })));
+  assert.deepEqual([heap.name, heap.problem, heap.doubt, heap.low, heap.free], ['RAM', null, undefined, 900, 1316]);
+  assert.deepEqual([other.name, other.unread, other.blocks.length], ['PSRAM', true, 0], 'a heap outside of the RAM is only named');
+});
+
+test('a heap that is broken or just changing is not shown as a good one', () => {
+  const broken = read(({ ram, places }) => ram.fill('A', places[2] - base, places[3] - base));
+  assert.equal(broken.heaps[0].blocks.length, 3, 'the blocks before the broken size still count');
+  assert.match(broken.heaps[0].problem, new RegExp(`at 0x${(broken.places[3] - 4).toString(16)} is wrong`));
+  assert.match(read(({ ram, handle }) => ram.writeUInt32LE(1000, handle + 4 - base)).heaps[0].doubt, /have 1316 free bytes, but ESP-IDF counted 1000/);
+  const lock = (value) => read(({ ram, heap }) => ram.writeUInt32LE(value, heap + layout.lock - base)).heaps[0].doubt;
+  assert.match(lock(0xabab), /in the middle of malloc/);
+  assert.equal(lock(0), undefined, 'an app for one core never sets the lock');
+  // The last block became shorter, and what is behind it looks like the end.
+  assert.match(read(({ ram, places }) => ram.writeUInt32LE(996 + 1, places[6] - 4 - base)).heaps[0].problem, /is wrong/);
+  assert.match(read(({ ram, handle }) => ram.writeUInt32LE(0xffffffff, handle + 8 - base)).heaps[0].problem, /was overwritten/);
+  // Another version of the allocator, a list that leads nowhere, one that goes round, and no heap yet.
+  assert.match(read(({ ram, control }) => ram.writeUInt32LE(0, control + 28 - base)).heaps[0].problem, /does not know/);
+  assert.match(read(({ ram }) => ram.writeUInt32LE(0x1234, 0x100)).heaps[0].problem, /list of heaps is broken/);
+  assert.match(read(({ ram, heap }) => ram.writeUInt32LE(heap, heap + layout.next - base)).heaps[1].problem, /list of heaps is broken/);
+  assert.equal(readHeaps({ address: base, ram: Buffer.alloc(0x1000) }, list, layout), null);
+});
+
+test('the guards of heap poisoning show a block that was written past its end', () => {
+  const guard = (asked, behind) => read(({ ram, places }) => {
+    ram.writeUInt32LE(0xabba1234, places[0] - base);
+    ram.writeUInt32LE(asked, places[0] + 4 - base);
+    ram.writeUInt32LE(behind, places[0] + 8 + 41 - base);
+  }).heaps[0].blocks[0].guard;
+  assert.deepEqual(guard(41, 0xbaad5678), { asked: 41, good: true });
+  assert.deepEqual(guard(41, 0xbaad5600), { asked: 41, good: false });
+  assert.equal(guard(0xffffffff, 0xbaad5678).good, false, 'a size that does not fit is trusted');
+});
+
+test('the damage names the block that was written past its end, and the text that did it', () => {
+  const made = read(({ ram, places, handle }) => {
+    ram.write('a name that is far too long for it\0', places[2] - base);
+    ram.writeUInt32LE(0x6d756874, handle + 4 - base); // free() counted the broken size before it crashed.
+  });
+  const { blocks } = made.heaps[0];
+  Object.assign(blocks[0], { decoded: { path: 's_list' } });
+  Object.assign(blocks[2], { decoded: { path: 'name', of: blocks[0].address } });
+  const damage = damageOf(made, made.heaps);
+  assert.deepEqual([damage.kind, damage.at, damage.text, damage.block.name], ['size', made.places[3] - 4, 'a name that is far too long for it', 's_list->name']);
+  const good = read();
+  assert.equal(damageOf(good, good.heaps), null);
+  // With heap poisoning the guard is gone first, and the headers can still be right.
+  const guarded = read(({ ram, places }) => [0xabba1234, 20, 0, 0, 0, 0, 0, 0xbaad0078].forEach((value, at) => ram.writeUInt32LE(value, places[0] - base + 4 * at)));
+  const { at, kind, block } = damageOf(guarded, guarded.heaps);
+  assert.deepEqual([at, kind, block.size], [guarded.places[0] + 28, 'guard', 20]);
+  const before = read(({ ram, places }) => [0xabba1234, 0x20000014].forEach((value, index) => ram.writeUInt32LE(value, places[0] - base + 4 * index)));
+  assert.deepEqual([damageOf(before, before.heaps).kind, damageOf(before, before.heaps).block.size], ['head', 64]);
+});
+
+test('a freed block that was changed is found, and one that free() has just begun with is not', () => {
+  // The allocator points to the block before the size word. The end of a list is its own data.
+  const link = (next, listed = true) => read(({ ram, places, control }) => {
+    ram.writeUInt32LE(listed ? places[1] - 8 : control, control + 60 - base);
+    ram.writeUInt32LE(next ?? control, places[1] - base);
+    ram.writeUInt32LE(control, places[1] + 4 - base);
+  });
+  const good = link();
+  assert.equal(damageOf(good, good.heaps), null);
+  const bad = link(7);
+  assert.deepEqual([damageOf(bad, bad.heaps).kind, damageOf(bad, bad.heaps).at], ['link', bad.places[1]]);
+  const begun = link(0x3f800000, false);
+  assert.equal(damageOf(begun, begun.heaps), null);
+  // Two free blocks stand side by side until free() has made one of them.
+  const beside = read(({ ram, places }) => { ram.writeUInt32LE(64 + 1, places[0] - 4 - base); ram.writeUInt32LE(100 + 3, places[1] - 4 - base); });
+  assert.equal(beside.heaps[0].problem, null);
+});
+
+test('a wrong link that malloc() took over is found in the list, and a good one is known by its block', async () => {
+  const made = (first) => read(({ ram, places, control }) => {
+    ram.writeUInt32LE(control + 80, control + 32 - base);
+    for (let at = control + 80; at < control + 100; at += 4) ram.writeUInt32LE(control, at - base);
+    ram.writeUInt32LE(first ?? places[1] - 8, control + 84 - base);
+    for (const at of [places[1], places[1] + 4]) ram.writeUInt32LE(control, at - base);
+    ram.writeUInt32LE(places[1] - 8, places[2] - 8 - base); // The block behind a free one knows it.
+  });
+  const good = made();
+  assert.equal(damageOf(good, good.heaps), null);
+  const bad = made(base + 0x3000);
+  const { kind, at, block } = damageOf(bad, bad.heaps);
+  assert.deepEqual([kind, at, block], ['list', bad.control + 84, null]);
+  const word = async (place) => (place % 4 ? null : good.ram.readUInt32LE(place - base));
+  const known = (link) => linked(link, good.control, word);
+  assert.deepEqual([await known(good.control), await known(good.places[1] - 8), await known(good.places[2] - 8), await known(base + 0x3000), await known(7)], [true, true, false, false, false]);
+});
+
+test('only a write into what belongs to the allocator at that time is the damage', () => {
+  const { heaps, places } = read();
+  assert.equal(spoils(places[2] - 4, heaps, []), true, 'the size of a block');
+  assert.equal(spoils(places[1], heaps, heaps), true, 'the link of a free block');
+  assert.equal(spoils(places[2], heaps, heaps), false, 'the data of a block in use');
+});
+
+test('the block that was freed twice is the free one whose address is on the stack', () => {
+  const made = read(({ ram, places }) => { ram.writeUInt32LE(places[2], 0x3010); ram.writeUInt32LE(places[1], 0x3020); });
+  assert.equal(freedTwice(made, made.heaps, base + 0x3000).block.address, made.places[1]);
+  assert.equal(freedTwice(made, made.heaps, base + 0x3800), null);
+});
+
+test('a stack says how much of it was ever used', () => {
+  const bytes = new Uint8Array(100).fill(0xa5, 0, 60);
+  assert.match(HeapView.stack(bytes, 80).text, /at most 40 of its 100 bytes. 20 are in use now/);
+  assert.match(HeapView.stack(bytes.fill(1), 80).text, /was full once, or the app does not mark/);
+});
+
+test('a block belongs to a task, a variable, another block or nobody', () => {
+  const { heaps, places, ram } = read();
+  const [stack, , first, second, , lost] = places;
+  const write = (at, value) => ram.writeUInt32LE(value, at - base);
+  write(base + 0x200, first);
+  write(base + 0x210, first + 20); // A larger variable points into it.
+  write(first, second);
+  write(stack + 40, second); // A pointer on a stack says less than one in a block.
+  write(stack + 8, lost); // This is below the stack pointer.
+  write(first + 8, lost + 20); // The allocator points to the next block with the last word of this one.
+  const symbols = [['s_list', 0x200, 4], ['s_table', 0x210, 64], ['xIsrStack', 0x300, 64]].map(([name, at, size]) => ({ name, address: base + at, size, object: true }));
+  write(base + 0x300, lost);
+  findOwners({ ram, address: base }, heaps, symbols, [{ task: base + 0x20, stack, top: stack, end: stack + 64, name: 'main' }], [stack + 32]);
+  const owners = heaps[0].blocks.filter((one) => !one.free).map((one) => one.owner);
+  assert.deepEqual(owners, [
+    { kind: 'stack', root: 'task', name: 'main' }, { kind: 'global', root: 'global', name: 's_list' },
+    { kind: 'block', root: 'global', name: 's_list', from: first }, undefined,
+  ]);
+  assert.deepEqual(HeapView.owners(heaps).map(({ name, bytes, count }) => [name, bytes, count]), [['s_list', 72, 2], ['main', 64, 1], ['No owner found', 24, 1]]);
+  assert.match(HeapView.say(heaps[0].blocks[3]), /The block at 0x[0-9a-f]{8} points to it.*variable s_list/);
+});
+
+test('the allocator in the ROM of some chips has data of a fixed size', () => {
+  const change = ({ ram, control }) => ram.fill(0, control + 16 - base, control + 40 - base);
+  const made = makeHeap(base, list, sizes, 0x4000, 1736);
+  change(made);
+  const [heap] = readHeaps({ ...made, chip: 'esp32c6' }, list, layout);
+  assert.deepEqual([heap.problem, heap.blocks.length], [null, sizes.length]);
+  assert.match(readHeaps({ ...made, chip: 'esp32c5' }, list, layout)[0].problem, /does not know/);
+});
+
+test('a heap inside a block, and the records of task tracking, own nothing', () => {
+  const { heaps, places, ram, other } = read(({ ram, other, places }) => ram.writeUInt32LE(places[2], other + 12 - base));
+  assert.equal(heaps[0].blocks[2].heap, true);
+  ram.writeUInt32LE(places[3], 0x200);
+  ram.writeUInt32LE(places[5], places[3] - base);
+  findOwners({ ram, address: base }, heaps, [{ name: 'task_stats', address: base + 0x200, size: 4, object: true }]);
+  assert.deepEqual([3, 5].map((index) => heaps[0].blocks[index].owner.root), ['nobody', 'nobody']);
+  assert.deepEqual(HeapView.owners(heaps).map(({ name, count }) => [name, count]), [['No owner found', 1], ['Only task tracking', 2]]);
+  assert.match(HeapView.say(heaps[0].blocks[2]), /Another heap/);
+});
+
+test('the close view stays inside the heap', () => {
+  const heap = { start: 1000, size: 10000 };
+  const all = { from: 0, to: 10000 };
+  assert.deepEqual(HeapView.around(heap, { address: 1008, size: 12 }, all), { from: 0, to: 4096 });
+  assert.deepEqual(HeapView.around(heap, { address: 10900, size: 100 }, all), { from: 5904, to: 10000 });
+  assert.equal(HeapView.around(heap, { address: 1500, size: 9000 }, all), all);
+  const before = { from: 1000, to: 5096 };
+  assert.equal(HeapView.around(heap, { address: 3000, size: 20 }, before), before, 'a block that can be seen moved the strip');
+  assert.notEqual(HeapView.around(heap, { address: 6090, size: 20 }, before), before);
+});
+
+test('the words on holes tell fragments from the largest free piece', () => {
+  const of = (...pieces) => HeapView.holes({ blocks: [{ size: 50 }, ...pieces.map((size) => ({ size, free: true }))] });
+  assert.match(of().text, /Nothing is free/);
+  assert.match(of(500).text, /in one piece/);
+  assert.match(of(100, 600, 300).text, /^40 % .* in 2 smaller holes .* one piece of 600 bytes/);
+  assert.match(of(1, 9000).text, /^Less than 1 % .* in one smaller hole/);
+});

@@ -1,0 +1,14 @@
+.DS_Store
+node_modules/
+# A real capture can hold firmware and the memory of a chip.
+*.oujt
+!tests/esp/captures/*.oujt
+# Logs and screenshots of a session can hold the same.
+*.log
+/output/
+# The build of the demo app writes this from sdkconfig.defaults.
+/tools/demo-app/sdkconfig
+# Plans and working notes stay on this computer.
+/docs/
+*.md
+!README.md

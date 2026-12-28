@@ -1,0 +1,81 @@
+adapter
+      adapter command group (command valid any time)
+  adapter speed [khz]
+        With an argument, change to the specified maximum jtag speed.  For
+        JTAG, 0 KHz signifies adaptive clocking. With or without argument,
+        display current setting. (command valid any time)
+bp <address> [<asid>] <length> ['hw'|'hw_ctx']
+      list or set hardware or software breakpoint
+debug_level [number]
+      Sets or display the verbosity level of debugging output. 0 shows
+      errors only; 1 adds warnings; 2 (default) adds other info; 3 adds
+      debugging; 4 adds extra verbose debugging. (command valid any time)
+echo [-n] string
+      Logs a message at "user" priority. Option "-n" suppresses trailing
+      newline (command valid any time)
+esp
+      ESP command group (command valid any time)
+  esp apptrace (start <destination> [poll_period [trace_size [stop_tmo
+            [wait4halt [skip_size]]]]) | (stop) | (status) | (dump
+            <destination>)
+        App Tracing: application level trace control. Starts, stops or
+        queries tracing process status.
+  esp compression ['on'|'off']
+        Set compression flag (command valid any time)
+esp32c5
+      target command group (command valid any time)
+  esp32c5 esp
+        ESP command group (command valid any time)
+    esp32c5 esp riscv_trace
+          RISC-V trace encoder commands (command valid any time)
+      esp32c5 esp riscv_trace info
+            Show RISC-V trace encoder state
+  esp32c5 riscv
+        RISC-V Command Group (command valid any time)
+    esp32c5 riscv dmi_read address
+          Read and return 32-bit value from the given address on the RISC-V
+          DMI bus. (command valid any time)
+esp_get_mac [format]
+      Print MAC address of the chip. Use a `format` argument to return
+      formatted MAC value (command valid any time)
+espusbjtag
+      ESP-USB-JTAG commands (command valid any time)
+exit
+      exit (disconnect) telnet or Tcl session (command valid any time)
+flash
+      NOR flash command group (command valid any time)
+  flash erase_address ['pad'] ['unlock'] address length
+        Erase flash sectors starting at address and continuing for length
+        bytes.
+  flash probe bank_id
+        Identify a flash bank.
+halt [milliseconds]
+      request target to halt
+mdw address [count]
+      display memory words
+write_memory address width data ['phys']
+      Write Tcl list of 8/16/32/64 bit numbers to target memory
+mww address value [count]
+      write memory word
+program_esp <filename> [address] [verify] [reset] [exit] [compress]
+          [no_clock_boost] [restore_clock] [no_skip_loaded] [encrypt]
+          [force] [no_reset_init] [download_boot]
+      write an image to flash, address is only required for binary images.
+      verify, reset, exit, compress, restore_clock, no_skip_loaded,
+      encrypt, force, no_reset_init and download_boot are optional (command
+      valid any time)
+rbp 'all' | address
+      remove breakpoint
+reg [(register_number|register_name) [(value|'force')]]
+      display (reread from target with "force") or set a register
+reset [run|halt|init]
+      Reset all targets into the specified mode.
+resume [address]
+      resume target execution
+step [address]
+      step one instruction
+shutdown ['error'|exit_code]
+      shut down OpenOCD process (command valid any time)
+targets [target]
+      change current default target (one parameter) or prints table of all
+      targets (no parameters) (command valid any time)

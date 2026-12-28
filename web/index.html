@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP Debug Lab</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><b>ESP Debug <span>Lab</span></b><div id="program" hidden><h1 id="name"></h1><span id="status"></span><label class="file small" id="elf"><input type="file" id="file"><span id="elf-name">Add an ELF file</span></label><span id="fit" hidden></span><label class="file small" id="another" hidden>Open another<input type="file" id="more" accept=".oujt,.zip,.log,.txt"></label><details class="menu" id="keep"><summary>Save session</summary><div class="sheet">
+<p id="keep-what"></p>
+<p>ESP Debug Lab opens the file again without the chip. Nothing is uploaded.</p>
+<p><b>Look before you give it to others.</b> It can hold memory and registers of the chip, what the app printed, such as passwords, and names of folders on this computer. Your ELF file and sdkconfig are not in it.</p>
+<button id="keep-now">Save to a file</button>
+</div></details><button id="again">Restart session</button><button id="close">End session</button></div><details class="menu" id="help"><summary>Help</summary><div class="sheet">
+<details open><summary>Connect a board</summary>
+<p>Use the USB port that belongs to the chip's own USB-Serial-JTAG, or an ESP USB Bridge.</p>
+<p>The button only looks for boards. Nothing touches yours before you choose it.</p></details>
+<details><summary>What a session does to the chip</summary>
+<p>Connecting halts the running app for a moment, looks at the chip and lets it go on.</p>
+<p>Each halt switches the chip's watchdogs off. OpenOCD's own scripts do that. They come back with the next reset.</p>
+<p>End session lets a halted chip run again.</p></details>
+<details><summary>Commands that change flash</summary>
+<p>Every command of OpenOCD works here, those that erase or write included. ESP Debug Lab writes nothing unless you send such a command, and asks again before one that changes flash.</p>
+<p>Use Reset and halt before them. OpenOCD runs a small program of its own in the chip's RAM and then puts the old content back, and a running app can lock that RAM.</p></details>
+<details><summary>Files that open here</summary>
+<p><code>.oujt</code> is a recording that OpenOCD wrote of everything on the USB cable, with the exact time of each USB call.</p>
+<p><code>.zip</code> is a session that was saved here.</p>
+<p>What OpenOCD printed opens too. From debug level 3 on, such a log names each command and has its time.</p></details>
+<details><summary>What stays on this computer</summary>
+<p>Everything. A file stays in this browser. Only the instructions that OpenOCD wrote into the program buffer go to ESP Debug Lab's server on this computer, which names them.</p>
+<p>A recording can hold firmware and memory of the chip, so think before you give it to others.</p></details>
+</div></details><span class="origin live" id="origin" hidden>Live session</span></header>
+
+<main id="start">
+<h1>Debugging, tracing and crash analysis for your ESP board</h1>
+<section id="begin" aria-labelledby="begin-name">
+<h2 id="begin-name">Get started</h2>
+<button id="find" class="main">Connect a board</button>
+<p>Work with it live, over USB.</p>
+<div id="boards" aria-live="polite"></div>
+<label class="file">Open a file<input type="file" id="capture" accept=".oujt,.zip,.log,.txt"></label>
+<p>A recording, a saved session or an OpenOCD log. Or drop it here.</p>
+</section>
+</main>
+<p id="problem" role="alert" hidden></p>
+<div id="reasons" class="reasons"></div>
+<p id="opening" role="status" hidden></p>
+
+<main id="session" hidden>
+<div class="controls" id="commands" role="toolbar" aria-label="Commands for OpenOCD">
+<div class="set" role="group" aria-label="Run the chip"><button data-do="halt">Halt</button><button data-do="step">Step</button><button data-do="resume">Resume</button><button data-do="reset halt">Reset and halt</button><button data-do="reset run">Reset and run</button></div>
+<div class="level" id="level" role="group" aria-labelledby="level-name"><span id="level-name">Debug level</span><button data-level="2" aria-pressed="true">2</button><button data-level="3" aria-pressed="false">3</button><button data-level="4" aria-pressed="false">4</button></div>
+</div>
+<section class="happened" aria-live="polite"><h2 id="happened"></h2><p id="next"></p></section>
+<div class="esp">
+<section class="time" aria-labelledby="time-title">
+<div class="bar"><h2 id="time-title">Timeline</h2><div id="history" role="group" aria-label="Recordings"></div><select id="compare" aria-label="Compare with another recording"></select><div class="set zoom"><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="out" aria-label="Zoom out">−</button><button data-zoom="all">All</button></div></div>
+<div id="lanes" tabindex="0" role="application" aria-label="Timeline of the transfers. Left and right arrows go from one to the next, plus and minus zoom, 0 shows all"></div>
+</section>
+<section class="traffic" aria-label="What was sent and received">
+<div class="bar"><h2>Traffic</h2></div>
+<div class="sides"><b><span id="unit">Time</span></b><b>OpenOCD sends →</b><b>← The chip answers</b></div>
+<div id="tree" class="pane" tabindex="0" role="tree" aria-label="What was sent and received"><div id="rows"></div></div>
+</section>
+<section class="more"><div class="bar tabs" role="tablist"><button role="tab" data-tab="jtag" id="tab-jtag" aria-controls="jtag" aria-selected="true">JTAG <b class="problem-count"></b></button><button role="tab" data-tab="code" id="tab-code" aria-controls="code" aria-selected="false">Code</button><button role="tab" data-tab="memory" id="tab-memory" aria-controls="memory" aria-selected="false">Memory <b id="live-on"></b></button><button role="tab" data-tab="trace" id="tab-trace" aria-controls="trace" aria-selected="false">Instruction trace <b id="trace-on"></b></button><button role="tab" data-tab="cache" id="tab-cache" aria-controls="cache" aria-selected="false" hidden>Cache monitor <b id="cache-on"></b></button><button role="tab" data-tab="crash" id="tab-crash" aria-controls="crash" aria-selected="false" tabindex="-1">Crash</button></div>
+<div id="jtag" role="tabpanel" aria-labelledby="tab-jtag">
+<div class="bar views"><div class="set" role="group" aria-label="Views of the JTAG traffic"><button data-jtag="cost" id="jtag-cost" aria-pressed="true">Timing</button><button data-jtag="detail" id="jtag-detail" aria-pressed="false">Details</button><button data-jtag="signals" id="jtag-signals" aria-pressed="false">Signals</button><button data-jtag="problems" id="jtag-problems" aria-pressed="false">Problems <b class="problem-count"></b></button><button data-jtag="beside" id="jtag-beside" aria-pressed="false" hidden>Side by side</button></div></div>
+<div id="cost" class="pane" tabindex="0" role="region" aria-labelledby="jtag-cost"></div>
+<div id="detail" class="pane" tabindex="0" role="region" aria-labelledby="jtag-detail" aria-live="polite" hidden></div>
+<div id="signals" class="pane" tabindex="0" role="region" aria-labelledby="jtag-signals" hidden></div>
+<div id="problems" class="pane reasons" tabindex="0" role="region" aria-labelledby="jtag-problems" hidden></div>
+<div id="beside" class="pane" tabindex="0" role="region" aria-labelledby="jtag-beside" hidden></div>
+</div>
+<div id="code" class="pane" role="tabpanel" aria-labelledby="tab-code" hidden>
+<div id="listing" tabindex="0" role="region" aria-label="The code around the pc"></div>
+<div id="side">
+<details id="points" open><summary>Breakpoints <b id="point-count"></b></summary>
+<form id="point"><label for="point-at">Address or function</label><input id="point-at" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="0x42000000 or app_main"><select id="point-kind" aria-label="Kind of breakpoint"><option value="hw">Hardware</option><option value="sw">Software, only in RAM</option></select><button>Set</button></form>
+<div id="point-list"></div>
+</details>
+<details id="chip" open><summary>Registers</summary><div id="registers"></div>
+<form id="register"><label for="register-name">Any register, by its name in OpenOCD's reg command</label><input id="register-name" list="register-names" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="mstatus"><input id="register-value" aria-label="New value, or nothing to read it" autocomplete="off" spellcheck="false" placeholder="New value, or nothing to read it"><button>Read</button></form>
+<datalist id="register-names"></datalist>
+<p id="register-answer" role="status"></p>
+</details>
+</div>
+</div>
+<div id="trace" class="pane" role="tabpanel" aria-labelledby="tab-trace" hidden>
+<div class="head">
+<div class="bar views"><div class="set" role="group" aria-label="Views of the trace"><button data-trace="calls" aria-pressed="true">Calls</button><button data-trace="code" aria-pressed="false">Instructions</button><button data-trace="stats" aria-pressed="false">Statistics</button><button data-trace="hot" aria-pressed="false">Hot lines</button><button data-trace="flame" aria-pressed="false">Flame graph</button></div><button id="trace-save" hidden>Save for speedscope</button><small id="trace-about"></small></div>
+<div class="bar acts"><button id="trace-start" title="The chip records which instructions the app runs, and the last ones stay in its RAM. Start and Stop halt it for a moment.">Start</button><button id="trace-stop">Stop and read</button><button id="trace-read">Read after a crash</button><button id="trace-profile" title="Takes 20 short pieces of the running app and shows where its instructions go">Profile</button><button id="trace-cancel" hidden>Stop here</button><span id="trace-said" role="status"></span></div>
+</div>
+<pre id="trace-text" tabindex="0" aria-label="The hardware trace"></pre>
+<div id="trace-profiled" hidden></div>
+<div id="trace-stats" hidden></div>
+</div>
+<div id="cache" class="pane" role="tabpanel" aria-labelledby="tab-cache" tabindex="0" hidden>
+<div class="head">
+<div class="bar views" id="cache-views"><div class="set" role="group" aria-label="Views of the cache"><button data-cache="counters" aria-pressed="true">Counters</button><button data-cache="spots" aria-pressed="false">Hotspots</button></div></div>
+<div class="bar acts" id="cache-acts"><button id="cache-start" class="go" title="Switches on the cache counters of the chip and reads them while the app runs. The app is not halted.">Start</button><button id="cache-stop" class="end" title="Switches the cache counters off and keeps what they counted">Stop</button><span id="cache-said" role="status"></span></div>
+<div class="bar acts" id="spots-acts" hidden><button id="spots-find">Find hotspots</button><button id="spots-cancel" hidden>Stop here</button><form id="spots-one"><input id="spots-name" aria-label="One function" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Or one function"><button>Count its calls</button></form><span id="spots-said" role="status"></span></div>
+</div>
+<div id="cache-spots" hidden>
+<p id="spots-warn" class="hint">Find hotspots takes 60 short traces, then counts up to 10 calls of the most suspicious functions. It halts the chip many times for some milliseconds, so Wi-Fi and Bluetooth can lose their connection. It needs the ELF file and an app built with the trace component.</p>
+<div id="spots-found"></div>
+<p id="spots-about"></p>
+</div>
+<div id="cache-counters">
+<div id="cache-found" hidden></div>
+<p id="cache-about"></p>
+</div>
+</div>
+<div id="memory" class="pane" role="tabpanel" aria-labelledby="tab-memory" hidden>
+<div class="head">
+<div class="bar views" id="memory-views"><div class="set" role="group" aria-label="Views of the memory"><button data-memory="cells" aria-pressed="true">Read and write</button><button data-memory="live" aria-pressed="false">Live variables</button><button data-memory="changes" aria-pressed="false">Who changes it</button><button data-memory="heap" aria-pressed="false">Heap</button></div></div>
+<div class="bar acts" id="heap-acts" hidden><button id="heap-read" title="Reads the RAM of the halted chip. Nothing is written.">Read the heap</button><button id="heap-damage" hidden>Explain the damage</button><span id="heap-said" role="status"></span></div>
+<div class="bar acts" id="changes-acts" hidden><form id="changes-form"><input id="changes-name" aria-label="The variable" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="s_dev.state"><select id="changes-from" aria-label="From when"><option value="now">from now</option><option value="reset">from a reset</option></select><input id="changes-until" aria-label="Halt when it becomes this value, or nothing" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="halt at value"><button class="go" title="Watches the variable with a watchpoint of the chip. Each write halts the app for a moment.">Start</button></form><button id="changes-stop" class="end" title="Ends the search and lets the app run">Stop</button><span id="changes-said" role="status"></span></div>
+<div class="bar acts" id="live-acts" hidden><form id="live-form"><input id="live-names" aria-label="One to four variables, with spaces between them" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="s_counter s_state"><button class="go" title="Reads these variables ten times a second while the app runs. The app is not halted.">Start</button></form><button id="live-stop" class="end" title="Ends the reading and keeps what was seen">Stop</button><span id="live-said" role="status"></span></div>
+</div>
+<div id="memory-changes" hidden>
+<p id="changes-about"></p>
+<div id="changes-found"></div>
+</div>
+<div id="memory-heap" hidden>
+<div id="heap-found"></div>
+</div>
+<div id="memory-live" hidden>
+<p id="live-when" class="readout"></p>
+<label id="live-kind" hidden>Show as <select id="live-as"><option value="unsigned">unsigned</option><option value="signed">signed</option></select></label>
+<div id="live-found" tabindex="0" role="group" aria-label="Variables over time. Left and right arrows show the values of a moment" hidden></div>
+<p id="live-about"></p>
+</div>
+<div id="memory-cells">
+<form id="read"><label>Address or name <input id="memory-at" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="0x40800000"></label><label>Size <select id="memory-size"><option value="4">32 bits</option><option value="2">16 bits</option><option value="1">8 bits</option></select></label><label>Count <input id="memory-count" type="number" min="1" max="1024" value="64" required></label><button>Read</button></form>
+<form id="write"><label>Write there <input id="memory-values" required autocomplete="off" spellcheck="false" placeholder="0x12, or several values with spaces"></label><button>Write</button></form>
+<p id="memory-note"></p>
+<div id="cells"></div>
+</div>
+</div>
+<div id="crash" class="pane" role="tabpanel" aria-labelledby="tab-crash" tabindex="0" hidden>
+<div class="head">
+<div class="bar acts"><button id="crash-now">Explain the crash</button><button id="crash-elf" hidden>Add an ELF file</button><button id="crash-stop" hidden>Stop the search</button><span id="crash-how" role="status"></span></div>
+</div>
+<div id="crash-found" class="reasons"></div>
+</div>
+</section>
+<section class="console" id="console" aria-labelledby="console-title">
+<div id="edge" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Height of the console" aria-valuemin="60" aria-valuemax="1000"></div>
+<div class="bar"><button id="fold" aria-expanded="true" aria-label="Show the consoles"></button><h2 id="console-title"><button data-view="said" aria-pressed="true">Telnet console</button><button data-view="log" aria-pressed="false">OpenOCD console <b id="errors"></b></button><button data-view="uart" aria-pressed="false">UART console</button></h2><button id="save-log">Save log</button><input type="search" id="search" placeholder="Search" aria-label="Search the telnet console"></div>
+<div id="said" tabindex="0" role="log" aria-label="Commands and answers"></div>
+<pre id="log" tabindex="0" aria-label="What OpenOCD printed" hidden></pre>
+<div id="uart" hidden>
+<div class="line"><select id="uart-port" aria-label="Port"></select><select id="uart-speed" aria-label="Speed in baud"><option>9600</option><option>74880</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option><option>1500000</option><option>2000000</option></select><button id="uart-listen">Listen</button><span id="uart-state" role="status"></span><form id="say" hidden><input id="say-line" aria-label="Line for the app" placeholder="Send a line to the app" autocomplete="off" spellcheck="false" autocapitalize="off"><button>Send</button></form><button id="uart-crash" hidden>Explain the crash</button><button id="uart-clear">Clear</button><button id="uart-save">Save</button></div>
+<pre id="uart-lines" tabindex="0" aria-label="What the app printed"></pre>
+</div>
+<p id="nothing"></p>
+<form id="send"><select id="fill" aria-label="Fill in a common command"></select><input id="line" list="every" aria-label="Command for OpenOCD" autocomplete="off" spellcheck="false" autocapitalize="off"><button data-do="send">Send</button><datalist id="every"></datalist></form>
+<p id="hint"></p>
+</section>
+</div>
+</main>
+
+<main id="logbook" hidden>
+<div class="controls"><p id="log-about"></p><input type="search" id="log-search" placeholder="Search" aria-label="Search the log"><select id="log-level" aria-label="Which lines"><option value="0">All lines</option><option value="2">Info, warnings and errors</option><option value="3">Warnings and errors</option><option value="4">Errors</option></select><span id="log-found" role="status"></span></div>
+<div id="log-reasons" class="reasons"></div>
+<div class="book"><div id="log-commands" class="pane" role="region" aria-label="Commands"><div></div></div><div id="log-lines" class="pane" tabindex="0" role="region" aria-label="Lines"><div></div></div></div>
+<p id="log-note"></p>
+</main>
+<script src="key.js"></script>
+<script src="colours.js"></script>
+<script src="recent.js"></script>
+<script src="debug-registers.js"></script>
+<script src="debug-words.js"></script>
+<script src="program-buffer.js"></script>
+<script src="debug-hart.js"></script>
+<script src="esp-commands.js"></script>
+<script src="esp-tree.js"></script>
+<script src="esp-time.js"></script>
+<script src="failures.js"></script>
+<script src="compare.js"></script>
+<script src="esp-bytes.js"></script>
+<script src="jtag.js"></script>
+<script src="scans.js"></script>
+<script src="zoom.js"></script>
+<script src="lanes.js"></script>
+<script src="signals.js"></script>
+<script src="esp-signals.js"></script>
+<script src="esp-capture.js"></script>
+<script src="sdkconfig.js"></script>
+<script src="messages.js"></script>
+<script src="explain.js"></script>
+<script src="explain-view.js"></script>
+<script src="esp-console.js"></script>
+<script src="zip.js"></script>
+<script src="tool-text.js"></script>
+<script src="crash.js"></script>
+<script src="changes.js"></script>
+<script src="profile.js"></script>
+<script src="trace-stats.js"></script>
+<script src="cache-counters.js"></script>
+<script src="cache-view.js"></script>
+<script src="hotspots.js"></script>
+<script src="esp-map.js"></script>
+<script src="variable-view.js"></script>
+<script src="heap-view.js"></script>
+<script src="session-file.js"></script>
+<script src="uart.js"></script>
+<script src="esp-memory.js"></script>
+<script src="openocd-log.js"></script>
+<script src="log-view.js"></script>
+<script src="esp.js"></script>
+</body>
+</html>
