@@ -59,9 +59,9 @@ function parseSymbols(text, outside = false) {
   const symbols = [];
   let file = null; // The symbols that only one source file knows come behind the name of that file.
   for (const row of text.split('\n')) {
-    const found = /^([0-9a-f]{8}) (.{7}) (\S+)\t([0-9a-f]{8}) (?:\.hidden )?(\S*)$/.exec(row);
+    const found = /^([0-9a-f]{8}) (.{7}) (\S+)\t([0-9a-f]{8}) (?:\.hidden )?(.*)$/.exec(row);
     if (found?.[2][6] === 'f') file = found[5] || null;
-    if (found?.[5] && !/[df]/.test(found[2][5]) && (found[3] === '*ABS*') === outside && !found[5].startsWith('.')) {
+    if (found && /^\S+$/.test(found[5]) && !/[df]/.test(found[2][5]) && (found[3] === '*ABS*') === outside && !found[5].startsWith('.')) {
       symbols.push({ name: found[5], address: parseInt(found[1], 16), size: parseInt(found[4], 16), object: found[2][6] === 'O', section: found[3], file: found[2][0] === 'l' ? file : null });
     }
   }

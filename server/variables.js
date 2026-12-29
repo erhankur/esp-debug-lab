@@ -36,15 +36,17 @@ async function withNames(elf, symbols, names) {
     const all = base ? symbols.filter((one) => one.object && (one.name === base || inSource(one.name) === base)) : [];
     const found = [...new Map(all.map((one) => [one.address, one])).values()];
     if (found.length === 0 || (found.length === 1 && name === found[0].name)) continue;
-    parts.push({ name, base, found, where: where ? where.slice(0, -2).split('::') : [], steps: rest.match(/\w+/g)?.map((one) => (/^\d/.test(one) ? Number(one) : one)) ?? [] });
+    parts.push({ name, base, found, where, steps: rest.match(/\w+/g)?.map((one) => (/^\d/.test(one) ? Number(one) : one)) ?? [] });
   }
   if (parts.length === 0) return symbols;
-  const simple = ({ found, where, steps }) => found.length === 1 && !where.length && !steps.length;
+  const simple = ({ found, where, steps }) => found.length === 1 && !where && !steps.length;
   const asked = parts.every(simple) ? [] : parts.map(({ found, steps }) => found.map((one) => [one.address, inSource(one.name), /^[\w.+-]+$/.test(one.file) ? one.file : null, steps]));
   const answers = asked.length ? await askTypes(elf, asked) : [];
   const named = parts.map(({ name, base, found, where }, index) => {
     const list = found.map((one, at) => ({ ...one, function: null, ...answers[index]?.[at] }));
-    const fits = list.filter((one) => where.every((part) => (part ? part === one.file || part === one.function : !one.file)));
+    const near = list.filter((one) => !where || places(one).includes(where));
+    const exact = where ? near.filter((one) => one.name === base) : [];
+    const fits = exact.length === 1 ? exact : near;
     if (fits.length !== 1) {
       const choices = labels(fits.length ? fits : list);
       throw new Error(`${fits.length ? `The ELF file has ${fits.length} variables ${base}` : `${name} is not in the ELF file, but ${base} is`}. Type the one you mean: ${choices.slice(0, 8).join(', ')}${choices.length > 8 ? ` or ${choices.length - 8} more` : ''}.`);
@@ -55,14 +57,25 @@ async function withNames(elf, symbols, names) {
   return [...symbols.filter((one) => !named.some(({ name }) => name === one.name)), ...named];
 }
 
+// What can stand before the name of this variable, the shortest first.
+const places = (one) => (one.function ? [`${one.function}::`, `${one.file}::${one.function}::`] : [`${one.file ?? ''}::`]);
+
 // What to type for each of these variables, as short as it can be while all are different.
 function labels(list) {
-  const ways = [(one) => `${one.function ?? one.file ?? ''}::${inSource(one.name)}`, (one) => `${[one.file, one.function].filter(Boolean).join('::')}::${inSource(one.name)}`, (one) => `${[one.file, one.function].filter(Boolean).join('::')}::${one.name}`];
+  const ways = [(one) => places(one)[0] + inSource(one.name), (one) => places(one).at(-1) + inSource(one.name), (one) => places(one).at(-1) + one.name];
   return ways.map((way) => list.map(way)).find((all) => new Set(all).size === all.length) ?? list.map(ways[2]);
 }
 
+// The one symbol with this name.
+function only(symbols, name) {
+  const found = symbols.filter((one) => one.name === name);
+  if (found.length === 0) throw new Error(`The ELF file has no variable ${name}. Type its exact name.`);
+  if (new Set(found.map((one) => one.address)).size > 1) throw new Error(`The ELF file has ${found.length} symbols with the name ${name}, so nobody knows which one is meant.`);
+  return found[0];
+}
+
 async function askTypes(elf, asked) {
-  const output = await run({ python: 'riscv32-esp-elf-gdb', env: tools().env }, ['-nx', '-batch', '-iex', 'set auto-load off', '-ex', `python asked = ${JSON.stringify(asked).replaceAll('null', 'None')}`, '-x', path.join(__dirname, 'fields.py'), elf], { task: 'read the types', name: 'debugger' });
+  const output = await run({ python: 'riscv32-esp-elf-gdb', env: tools().env }, ['-nx', '-batch', '-iex', 'set auto-load off', '-ex', `python import json; asked = json.loads(${JSON.stringify(JSON.stringify(asked))})`, '-x', path.join(__dirname, 'fields.py'), elf], { task: 'read the types', name: 'debugger' });
   const line = output.split('\n').find((one) => one.startsWith('FIELDS '));
   if (!line) throw new Error('The debugger of ESP-IDF could not read the types in this ELF file.');
   return JSON.parse(line.slice(7));
@@ -72,9 +85,7 @@ async function askTypes(elf, asked) {
 function choose(names, symbols, target) {
   if (!Array.isArray(names) || names.length < 1 || names.length > most || !names.every((one) => typeof one === 'string' && one)) throw new Error(`Name one to ${most} variables.`);
   const list = names.map((name) => {
-    const found = symbols.find((one) => one.name === name);
-    if (!found) throw new Error(`The ELF file has no variable ${name}. Type its exact name.`);
-    const { address, size, object, section } = found;
+    const { address, size, object, section } = only(symbols, name);
     if (!object) throw new Error(`${name} is no variable.`);
     if (size !== 4) throw new Error(`${has(name, size)} Only 4 bytes can be watched.${inside(name, size)}`);
     if (!sections.includes(section) || !VariableView.holds(target, address)) throw new Error(`${name} is not in the internal RAM where variables can be watched, or not at a multiple of 4.`);
@@ -86,9 +97,8 @@ function choose(names, symbols, target) {
 
 // Where a watchpoint can stand for the variable with this name, or an error that says why it cannot.
 function variableOf(symbols, name, target) {
-  const found = symbols.find((one) => one.name === name);
-  if (!found?.object) throw new Error(`The ELF file has no variable ${name}. Type its exact name.`);
-  const { address, size } = found;
+  const { address, size, object } = only(symbols, name);
+  if (!object) throw new Error(`${name} is no variable.`);
   if (![1, 2, 4].includes(size)) throw new Error(`${has(name, size)} Only 1, 2 or 4 bytes can be followed.${inside(name, size)}`);
   if (address % size !== 0 || EspMap.at(target, address, size) !== 'RAM') throw new Error(`${name} is not in the internal RAM, where the chip can watch it.`);
   return { address, size };

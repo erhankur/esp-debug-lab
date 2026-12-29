@@ -200,10 +200,10 @@ test('what the reader sees follows the kind, and nothing is drawn over a gap', (
 
 test('a watchpoint stands on a variable of 1, 2 or 4 bytes, and a value has to fit into it', () => {
   const of = (name, size, address = 0x40801000, more = {}) => ({ name, size, address, object: true, section: '.dram0.bss', ...more });
-  const symbols = [of('s_flag', 1, 0x40801003), of('s_count', 4), of('s_odd', 4, 0x40801006), of('s_list', 12), of('app_main', 4, 0x42000000, { object: false }), of('s_table', 4, 0x42001000)];
+  const symbols = [of('s_flag', 1, 0x40801003), of('s_count', 4), of('s_odd', 4, 0x40801006), of('s_list', 12), of('s$two', 4), of('s$two', 4, 0x40801010), of('app_main', 4, 0x42000000, { object: false }), of('s_table', 4, 0x42001000)];
   assert.deepEqual(variableOf(symbols, 's_flag', 'esp32c5'), { address: 0x40801003, size: 1 });
   assert.deepEqual(variableOf(symbols, 's_count', 'esp32c5'), { address: 0x40801000, size: 4 });
-  for (const [name, why] of [['s_odd', /internal RAM/], ['s_table', /internal RAM/], ['s_list', /12 bytes/], ['app_main', /no variable/], ['x', /no variable x/], [undefined, /no variable/]]) assert.throws(() => variableOf(symbols, name, 'esp32c5'), why);
+  for (const [name, why] of [['s_odd', /internal RAM/], ['s_table', /internal RAM/], ['s_list', /12 bytes/], ['s$two', /2 symbols/], ['app_main', /no variable/], ['x', /no variable x/], [undefined, /no variable/]]) assert.throws(() => variableOf(symbols, name, 'esp32c5'), why);
   assert.deepEqual([['0', 4], ['-1', 1], ['0xff', 1], [' 500 ', 2], ['-1', 4]].map(([text, size]) => valueOf(text, size)), [0, 255, 255, 500, 0xffffffff]);
   for (const [text, size] of [['256', 1], ['-129', 1], ['1; halt', 4], ['', 4], ['4294967296', 4]]) assert.equal(valueOf(text, size), NaN, text);
 });
@@ -220,8 +220,8 @@ test('a static variable is found by its function or its file, and never guessed'
   t.after(() => rm(folder, { recursive: true }));
   const [compiler, tools] = [require('node:util').promisify(require('node:child_process').execFile), require('../server/crash.js').tools()];
   const file = (name) => require('node:path').join(folder, name);
-  await writeFile(file('one.c'), 'static int s_x; static struct { int a, b; } s_y; void tick(void) { static int n; static struct { int a, b; } sum; n++; sum.b += n; s_x++; s_y.b++; } void tock(void) { static int n; n--; { static int m; m++; } }');
-  await writeFile(file('two.c'), 'static int s_x; int s_y; void tick(void); void tock(void); void _start(void) { s_x++; s_y++; tick(); tock(); }');
+  await writeFile(file('one.c'), 'static int s_x; static struct { int a, b; } s_y; static struct { int a, null; } s_nullable; static int m; void tick(void) { static int n; static struct { int a, b; } sum; n++; sum.b += n; s_x++; s_y.b++; s_nullable.null++; } void tock(void) { static int n; n--; { static int m; m++; } } void most(void) { m++; }');
+  await writeFile(file('two.c'), 'static int s_x; int s_y; void tick(void); void tock(void); void most(void); void _start(void) { s_x++; s_y++; tick(); tock(); most(); }');
   try {
     await compiler('riscv32-esp-elf-gcc', ['-g', '-O1', '-nostdlib', '-Wl,--section-start=.dram0.bss=0x40801000', '-o', file('a.elf'), file('one.c'), file('two.c')], tools);
   } catch (error) {
@@ -233,11 +233,13 @@ test('a static variable is found by its function or its file, and never guessed'
   const [first, second] = await Promise.all(['tick::n', 'one.c::tock::n'].map(look));
   assert.deepEqual([first, second].sort(), symbols.filter((one) => /^n\./.test(one.name)).map((one) => one.address).sort());
   assert.notEqual(first, second);
-  assert.equal(await look('m'), symbols.find((one) => /^m\./.test(one.name)).address);
+  assert.equal(await look('tock::m'), symbols.find((one) => /^m\./.test(one.name)).address);
+  assert.equal(await look('one.c::m'), symbols.find((one) => one.name === 'm').address, 'not the one in a function');
+  assert.equal(await look('s_nullable.null'), symbols.find((one) => one.name === 's_nullable').address + 4);
   assert.equal(await look('sum.b'), symbols.find((one) => /^sum\./.test(one.name)).address + 4);
   assert.equal(await look('one.c::s_y.b'), symbols.find((one) => one.name === 's_y' && one.file).address + 4);
   assert.equal(await look('::s_y'), symbols.find((one) => one.name === 's_y' && !one.file).address);
-  for (const [name, why] of [['n', /2 variables n\. .*: (tick::n, tock::n|tock::n, tick::n)\.$/], ['s_x', /one\.c::s_x, two\.c::s_x|two\.c::s_x, one\.c::s_x/], ['s_y', /(^|[ ,])::s_y/], ['tuck::n', /not in the ELF file, but n is.*tick::n/]]) await assert.rejects(look(name), why, name);
+  for (const [name, why] of [['n', /2 variables n\. .*: (tick::n, tock::n|tock::n, tick::n)\.$/], ['s_x', /one\.c::s_x, two\.c::s_x|two\.c::s_x, one\.c::s_x/], ['s_y', /(^|[ ,])::s_y/], ['m', /one\.c::m, tock::m|tock::m, one\.c::m/], ['tick::tick::n', /not in the ELF file/], ['tick::one.c::n', /not in the ELF file/], ['tuck::n', /not in the ELF file, but n is.*tick::n/]]) await assert.rejects(look(name), why, name);
   assert.equal(await look('tick::other'), undefined);
 });
 
