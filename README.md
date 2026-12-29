@@ -70,7 +70,21 @@
 | Cache monitor | the misses of the app, and in Hotspots the function `scan_log`, which causes most of them |
 | Crash | a null pointer in `draw_text()`, and the calls that led there |
 
-The page also opens your own saved sessions, recordings and OpenOCD logs. They stay on your computer. A core dump and its ELF file need the server below, and the result can be saved as a session that opens everywhere.
+### Files that open
+
+Press **Open a file** on the start page, or drop the file there. Everything stays on your computer.
+
+| File | Usual name | Needs the server below |
+| --- | --- | --- |
+| Saved session | `.zip` | no |
+| USB/JTAG recording of OpenOCD | `.oujt` | no |
+| OpenOCD log | `.log`, `.txt` | no |
+| Core dump as an ELF file | `.elf`, `.core` | yes |
+| Core dump as base64 | `.b64`, `.txt` | yes |
+| Core dump as it was in the flash | `.bin`, `.dmp` | yes |
+| UART log with a core dump in it | `.log`, `.txt` | yes |
+
+A core dump also needs the ELF file of the same build and an installed ESP-IDF. Build the app with `CONFIG_ESP_COREDUMP_CAPTURE_DRAM` to see heap damage, deadlocks and the stack that each task has left. The result can be saved as a session that opens everywhere.
 
 ### With a board
 
