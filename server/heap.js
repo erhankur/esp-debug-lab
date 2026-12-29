@@ -300,7 +300,7 @@ function allocatorWords({ registers, frames }, pieces, symbols, text, inRom) {
     return names.find(Boolean) ?? '';
   };
   // These only look at the heap, which can be good then.
-  const looks = (name) => /^(tlsf|multi_heap|heap_caps)_\w*(walk|check|dump|info)/.test(name);
+  const looks = (name) => /^(tlsf|multi_heap|heap_caps)_\w*(walk|check|dump|info|containing)/.test(name);
   const inside = /assert failed: \S+ \S*(tlsf|multi_heap)/.test(text) ? !looks(/assert failed: (\S+)/.exec(text)[1]) : !frames.some((one) => looks(one.name))
     && (frames.some((one) => /^(tlsf|multi_heap)_/.test(one.name)) || (inRom(frames[0]?.pc) && /^(multi_heap|heap_caps|aligned_or_unaligned)_/.test(caller()) && !looks(caller())));
   return inside ? [...registers.map((one) => one.value), ...stack] : [];

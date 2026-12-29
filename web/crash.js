@@ -130,13 +130,13 @@ const Crash = {};
     const why = {
       guard: `The guard of a block was overwritten at ${hex(at)}.`,
       proved: `The blocks cannot be followed behind ${hex(at)}, but the heap goes on. The memory of ${lost.length > 1 ? 'the tasks' : 'the task'} ${names} is there.`,
-      stopped: heap.again ? `The block at ${hex(at + 4)} was marked as free when the app freed it. Either it was freed twice, or a block in front was written past its end.`
+      stopped: heap.again ? `The app freed the block at ${hex(at + 4)}, but ESP-IDF found it free already or damaged. Either it was freed twice, or a block in front was written past its end.`
         : `The app crashed in <code>malloc</code> or <code>free</code> at the memory behind ${hex(at)}. Either a block in front was written past its end, or something wrote there after it was freed.`,
       likely: `The blocks end at ${hex(at)}, but ${names} ${lost.length > 1 ? 'point' : 'points'} behind that place. This can also be an old pointer to a block that was freed.`,
     }[broken];
     const first = before.find((one) => one.used);
     const rows = before.map((one) => `<li>${one === first ? '<mark>Look here first</mark> ' : ''}${nameOf(one)}, ${one.size.toLocaleString('en')} bytes at ${hex(one.address)}${one.used ? `, ${broken === 'guard' ? 'its guard was overwritten' : 'used up to its end'}` : ''}${one.text ? `. It has the text <code>${escape(one.text)}</code>` : ''}</li>`).join('');
-    return `<details class="reason" open><summary>The heap ${broken === 'likely' ? 'may be' : 'is'} damaged, so the crash may come from other code than the one that crashed.</summary>${written(by)}<p>${why}</p><h4>Blocks before that place, the nearest first</h4><ol>${rows}</ol>`
+    return `<details class="reason" open><summary>The heap ${broken === 'likely' ? 'may be' : 'is'} damaged, so the crash may come from other code than the one that crashed.</summary>${written(by, Boolean(by?.earlier))}<p>${why}</p><h4>Blocks before that place, the nearest first</h4><ol>${rows}</ol>`
       + (by ? '' : `<small>Usually one of them was written past its end. This is a hint and no proof, because a core dump does not say who wrote.${next ? ` The block behind that place belongs to ${escape(next)}. Something may also have written before its start.` : ''}</small>`)
       + (live && !by ? search(live, 'heap') : '')
       + '</details>';

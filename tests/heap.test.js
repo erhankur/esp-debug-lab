@@ -273,6 +273,7 @@ test('a crash in the allocator leads to the block that it was at', () => {
   assert.equal(words([{ pc: 1, name: 'app' }, { pc: 2, name: 'multi_heap_walk' }], false).length, 0, 'code of the app that looks at the heap');
   assert.equal(words([{ pc: 1, name: 'abort' }, { pc: 2, name: 'heap_caps_malloc' }], false).length, 0, 'no memory left');
   assert.equal(words([{ pc: 1, name: 'tlsf_check' }, { pc: 2, name: 'multi_heap_check' }], false).length, 0, 'a check of the heap');
+  assert.equal(words([{ pc: 1, name: 'abort' }], false, 'assert failed: multi_heap_find_containing_block_impl multi_heap.c:459 (block_ptr)').length, 0, 'a question about the heap');
   assert.equal(words([{ pc: 1, name: 'tlsf_free' }, { pc: 2, name: 'tree_walk' }], false).length, 18, 'a function of the app with such a name');
   stack.bytes.writeUInt32LE(0x42000110, 12);
   assert.equal(words([{ pc: 1, name: 'wrong_name' }], true, '', [{ name: 'RA', value: 0x42000010 }]).length, 19, 'a function in the ROM that has called nothing');

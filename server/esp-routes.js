@@ -292,9 +292,10 @@ function createEsp(place) {
     // ROM, and a function keeps it in the last word of its frame.
     let outside = !unknown || EspMap.at(chip, ra) !== 'ROM';
     const top = registers.readUInt32LE(8) - memory.address;
+    const functions = outside ? [] : symbols.filter((one) => !one.object);
     for (let at = top + 12; !outside && top >= 0 && at < Math.min(top + 512, memory.ram.length - 3); at += 16) {
       const back = memory.ram.readUInt32LE(at);
-      if (EspMap.at(chip, back) === 'ROM' || !nameAt(symbols, back - 2)) continue;
+      if (EspMap.at(chip, back) === 'ROM' || !nameAt(functions, back - 2)) continue;
       from.writeUInt32LE(back - 2, 0);
       from.writeUInt32LE(at + 4 + memory.address, 8);
       outside = true;
