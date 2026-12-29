@@ -2,7 +2,7 @@
 // when FreeRTOS uses it, and often in another task. Also says how much of its stack a task never used.
 'use strict';
 
-const fill = 0xa5a5a5a5; // FreeRTOS writes it over a new stack.
+const fill = 0xa5; // FreeRTOS writes it over a new stack.
 
 // The largest piece of memory with some bytes. A core dump has each TCB alone too, without what lies before it.
 const pieceOf = (pieces, at, size) => pieces.filter(({ address, bytes }) => at >= address && at + size <= address + bytes.length).sort((one, other) => other.bytes.length - one.bytes.length)[0];
@@ -14,7 +14,7 @@ function stacksOf(tasks, pieces) {
     const piece = size > 0 && stack % 4 === 0 && pieceOf(pieces, stack, size);
     if (!piece) return [];
     let left = 0;
-    while (left + 4 <= size && piece.bytes.readUInt32LE(stack - piece.address + left) === fill) left += 4;
+    while (left < size && piece.bytes[stack - piece.address + left] === fill) left += 1;
     return [{ task: name, size, left }];
   }).sort((one, other) => one.left - other.left);
 }
@@ -27,7 +27,7 @@ function damagedTasks(tasks, pieces, symbols, known) {
   return tasks.filter(({ task, top, stack, end, owned }) => {
     // A stack that is a bit too full is an overflow and no damage of the TCB.
     const overflow = stack < end && top < stack && stack - top <= end - stack;
-    return known.has(task) && (!owned || !(top >= stack && top <= end || overflow));
+    return known.has(task) && (!owned || !(stack < end && top >= stack && top <= end || overflow));
   }).map(({ task, name, top, stack, end }) => {
     const piece = pieceOf(pieces, task, 4);
     let [from, to] = [task - (piece?.address ?? 0), task - (piece?.address ?? 0)];

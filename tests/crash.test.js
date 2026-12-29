@@ -35,6 +35,20 @@ test('without a core dump the registers and the stack are taken', () => {
   assert.equal(found.printed, '9d9d44da7');
 });
 
+test('of two cores the one that crashed counts, and a reason belongs to its own crash', () => {
+  const [head, more] = panic.split('\r\n\n');
+  const [first, sha] = more.split('\nELF');
+  const other = first.replace('Core  0', 'Core  1').replace('0x4200e256', '0x42001111');
+  const found = find(`${head}\n${first}\n${other}\nELF${sha}Rebooting...`);
+  assert.match(found.panic, /^Core  0 register dump:\nMEPC    : 0x4200e256(?!.*Core  1).*0x00000000\n$/s);
+  assert.deepEqual([found.printed, found.reason], ['9d9d44da7', "Guru Meditation Error: Core  0 panic'ed (Store access fault)."]);
+  for (const between of ['Rebooting...', 'ESP-ROM:esp32p4']) {
+    const next = find(`${head}\n${first}\n${between}\n${other}`);
+    assert.deepEqual([/^Core  1/.test(next.panic), next.reason], [true, undefined], 'another crash without a reason');
+  }
+  assert.equal(find(`${head}\n${first}\n${first}`).reason, undefined, 'the same core twice are two crashes');
+});
+
 test('a crash that a debugger stopped has neither, also after an older one', () => {
   const stopped = "Guru Meditation Error: Core  0 panic'ed (Illegal instruction).\nSetting breakpoint at 0x4200e256, disabling global interrupts, and returning...";
   assert.deepEqual(find(stopped), {});

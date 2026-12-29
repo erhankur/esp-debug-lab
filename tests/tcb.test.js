@@ -21,6 +21,7 @@ test('only a TCB that cannot be right is damaged', () => {
   assert.deepEqual(find({ task: base + 0x40, top: 1 }), [], 'a broken list leads to memory that is no task');
   assert.equal(find({ owned: false }).length, 1);
   assert.equal(find({ top: 0 }).length, 1);
+  assert.equal(find({ top: 0, stack: 0, end: 0 }).length, 1);
   assert.equal(find({ top: good.end + 4 }).length, 1);
 });
 
@@ -37,10 +38,11 @@ test('a damaged TCB shows the text over it and the variable before it', () => {
 
 test('the stack of a task says how much of it was never used', () => {
   const bytes = Buffer.alloc(0x100, 0xa5);
+  bytes[0x2f] = 0;
   bytes[0x30] = 0;
   const all = [['wide', 0, 0x100], ['full', 0x30, 0x60], ['away', 0x80, 0x200], ['wrong', 0x80, 0x40]].map(([name, from, to]) => ({ name, stack: base + from, end: base + to }));
   const stacks = stacksOf(all, [{ address: base, bytes }]);
-  assert.deepEqual(stacks, [{ task: 'full', size: 0x30, left: 0 }, { task: 'wide', size: 0x100, left: 0x30 }]);
+  assert.deepEqual(stacks, [{ task: 'full', size: 0x30, left: 0 }, { task: 'wide', size: 0x100, left: 0x2f }]);
   const draw = (text, more) => Crash.draw({ from: 'file', tool: 'x', text, tasks: [{ name: 'main', crashed: true, frames: Array(12).fill({ name: '<b>dig</b>' }) }], ...more });
   const page = draw('Crash: Stack protection fault', { stacks });
   assert.match(page, /stack of full, wide is almost.*&#60;b&#62;dig.*is 12 times in the calls of main.*0 of 48 bytes left.*width:100\.0%/s);

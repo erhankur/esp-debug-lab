@@ -9,6 +9,10 @@ const Crash = {};
   const printedState = /^(Core +\d register dump:|[A-Z][A-Z0-9_/-]* *: *0x[0-9a-f]{8}\b.*|Stack memory:|[0-9a-f]{8}: (0x[0-9a-f]{8} ?)+)$/;
   const sign = /^(Guru Meditation Error|abort\(\) was called|assert failed|Core +\d register dump:|=+ CORE DUMP START =+)/;
 
+  const dumped = /^Core +\d register dump:/;
+  const boots = /^(Rebooting\.\.\.|ESP-ROM:)/;
+  const begins = /^(Guru Meditation Error|abort\(\) was called|assert failed|Rebooting\.\.\.|ESP-ROM:)/;
+
   // The last crash in these lines, or null. Its core dump is the best to have. Without one there
   // may be the registers with the stack. A debugger that halts the chip lets neither come.
   Crash.find = (lines) => {
@@ -17,13 +21,18 @@ const Crash = {};
     if (last < 0) return null;
     const end = all.findLastIndex((one) => /^=+ CORE DUMP END =+$/.test(one));
     const start = all.slice(0, Math.max(0, end)).findLastIndex((one) => /^=+ CORE DUMP START =+$/.test(one));
-    const registers = all.findLastIndex((one) => /^Core +\d register dump:/.test(one));
+    // A chip with two cores prints the one that crashed first, and then the other one.
+    const second = all.findLastIndex((one) => dumped.test(one));
+    const first = all.slice(0, Math.max(0, second)).findLastIndex((one) => dumped.test(one) || begins.test(one));
+    const both = first >= 0 && dumped.test(all[first]) && all[first].match(/\d/)[0] !== all[second].match(/\d/)[0];
+    const registers = both ? first : second;
     if (start >= 0 && last <= start) return { dump: all.slice(start + 1, end).filter((one) => /^[A-Za-z0-9+/]+=*$/.test(one)).join('\n') };
     if (registers < 0 || all.slice(registers + 1).some((one) => /^(Guru Meditation Error|abort\(\) was called|assert failed)/.test(one))) return {};
-    const rest = all.slice(registers);
+    const printed = all.slice(registers).map((one) => /^ELF file SHA256: +([0-9a-f]+)/.exec(one)?.[1]).find(Boolean);
+    const rest = all.slice(registers, both ? second : undefined);
     const stack = rest.findLastIndex((one) => /^[0-9a-f]{8}: (0x[0-9a-f]{8} ?)+$/.test(one));
-    const printed = rest.map((one) => /^ELF file SHA256: +([0-9a-f]+)/.exec(one)?.[1]).find(Boolean);
-    const reason = all.slice(Math.max(0, registers - 15), registers).findLast((one) => reasons.test(one));
+    const before = all.slice(Math.max(0, registers - 15), registers);
+    const reason = before.slice(before.findLastIndex((one) => dumped.test(one) || boots.test(one)) + 1).findLast((one) => reasons.test(one));
     return stack < 0 ? {} : { panic: `${rest.slice(0, stack + 1).filter((one) => printedState.test(one)).join('\n')}\n`, ...(printed && { printed }), ...(reason && { reason: reasons.exec(reason)[0] }) };
   };
 
