@@ -476,7 +476,7 @@ test('the heap of a halted app is read', async () => {
   const image = path.join(folder, 'heap.bin');
   ram.writeUInt32LE(places[2], 0x5100);
   // The guards of heap poisoning, and the one behind 20 bytes was overwritten.
-  [0xabba1234, 20].forEach((value, at) => ram.writeUInt32LE(value, places[2] - base32 + 4 * at));
+  [[places[0], 0xabba1234], [places[0] + 4, 52], [places[0] + 60, 0xbaad5678], [places[2], 0xabba1234], [places[2] + 4, 20]].forEach(([at, value]) => ram.writeUInt32LE(value, at - base32));
   fs.writeFileSync(image, ram);
   const tasks = (more) => JSON.stringify({ tasks: [{ task: stack - 0x200, size: 100, top: stack, stack, end: stack + 0x100, name: 'main' }], total: 1, ...more });
   Object.assign(process.env, { STAND_IN_CRASH: image, STAND_IN_TASKS: tasks({ heap: null }), ESP_DEBUG_LAB_PYTHON: path.join(__dirname, 'esp', 'idf-python.js') });
@@ -494,7 +494,7 @@ test('the heap of a halted app is read', async () => {
     process.env.STAND_IN_TASKS = tasks({ heap: layout });
     const { heaps, address, ram: sent } = await ask('heap', { id });
     assert.deepEqual(heaps[0].blocks.map((one) => [one.address, one.size, one.owner?.name]), [[places[0], 64, undefined], [places[1], 100, undefined], [places[2], 32, 's_name']]);
-    assert.deepEqual(heaps[0].blocks.map((one) => one.decoded?.type), ['0 64 s_name', undefined, '8 20 s_name']);
+    assert.deepEqual(heaps[0].blocks.map((one) => one.decoded?.type), ['8 52 s_name', undefined, '8 20 s_name']);
     assert.ok(address === base32 && Buffer.from(sent, 'base64').equals(ram));
   } finally {
     for (const one of ['STAND_IN_CRASH', 'STAND_IN_TASKS', 'ESP_DEBUG_LAB_PYTHON']) delete process.env[one];

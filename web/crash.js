@@ -97,7 +97,7 @@ const Crash = {};
     const inHeap = /^Crash:.*(tlsf|multi_heap|heap)/m.test(text);
     if (!heap) return inHeap ? '<small>The crash is in the heap, but this core dump does not have it. ESP-IDF saves it with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.</small>' : '';
     const { broken, at, before, next, lost } = heap;
-    if (!broken) return Crash.freedTwice.test(text) ? '<details class="reason" open><summary>A block was freed twice.</summary><p>The heap in the core dump has no other damage. The calls of the task show the second free, not the first.</p></details>' : '';
+    if (!broken) return Crash.freedTwice.test(text) ? '<details class="reason" open><summary>A block was freed twice.</summary><p>No other damage was found in the saved blocks. A core dump does not have the free ones. The calls of the task show the second free, not the first.</p></details>' : '';
     const nameOf = ({ owner, global }) => (global ? `<code>${escape(owner)}</code>` : owner ? `a block of ${escape(owner)}` : 'a block without a known owner');
     const names = lost.map(escape).join(', ');
     const why = {

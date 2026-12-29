@@ -195,10 +195,10 @@ function createEsp(place) {
     const core = Buffer.from(report.core, 'base64');
     const { tasks = [], heap: layout } = await readTasks({ ...dump, core });
     const heap = savedHeap(ramIn(core), symbols, tasks, layout);
-    const suspect = heap?.before.find((one) => one.used && one.global);
+    const suspect = heap?.before.find((one) => one.used);
     const crashed = report.tasks.find((one) => one.crashed);
-    if (suspect && crashed) {
-      const stores = (await readStores(dump.elf, suspect.owner).catch(() => [])).slice(0, 6);
+    if (suspect?.global && crashed) {
+      const stores = (await readStores(dump.elf, suspect.variable).catch(() => [])).slice(0, 6);
       if (stores.length) crashed.trail = { origin: [], stack: [], last: [], ...crashed.trail, heap: stores.map((one) => ({ ...one, note: `This code sets or uses ${suspect.owner}, which points to the block that may have been written past its end.` })) };
     }
     return { ...report, ...(heap && { heap }), functions: await readCalls(dump.elf, symbols, report.tasks) };

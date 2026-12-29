@@ -15,6 +15,11 @@ const read = (change = () => {}) => {
   change(made);
   return { ...made, heaps: readHeaps(made, list, layout) };
 };
+// The same in an app with heap poisoning, so all blocks in use have guards.
+const poisoned = (change) => read((made) => {
+  sizes.forEach(([, used], index) => { if (used) [0xabba1234, 0, 0xbaad5678].forEach((value, at) => made.ram.writeUInt32LE(value, made.places[index] - base + 4 * at)); });
+  change(made);
+});
 
 test('every block of a heap is found, with the numbers of ESP-IDF', () => {
   const { heaps, places } = read();
@@ -44,7 +49,7 @@ test('a heap that is broken or just changing is not shown as a good one', () => 
 });
 
 test('the guards of heap poisoning show a block that was written past its end', () => {
-  const guard = (asked, behind) => read(({ ram, places }) => {
+  const guard = (asked, behind) => poisoned(({ ram, places }) => {
     ram.writeUInt32LE(0xabba1234, places[0] - base);
     ram.writeUInt32LE(asked, places[0] + 4 - base);
     ram.writeUInt32LE(behind, places[0] + 8 + 41 - base);
@@ -67,10 +72,10 @@ test('the damage names the block that was written past its end, and the text tha
   const good = read();
   assert.equal(damageOf(good, good.heaps), null);
   // With heap poisoning the guard is gone first, and the headers can still be right.
-  const guarded = read(({ ram, places }) => [0xabba1234, 20, 0, 0, 0, 0, 0, 0xbaad0078].forEach((value, at) => ram.writeUInt32LE(value, places[0] - base + 4 * at)));
+  const guarded = poisoned(({ ram, places }) => [0xabba1234, 20, 0, 0, 0, 0, 0, 0xbaad0078].forEach((value, at) => ram.writeUInt32LE(value, places[0] - base + 4 * at)));
   const { at, kind, block } = damageOf(guarded, guarded.heaps);
   assert.deepEqual([at, kind, block.size], [guarded.places[0] + 28, 'guard', 20]);
-  const before = read(({ ram, places }) => [0xabba1234, 0x20000014].forEach((value, index) => ram.writeUInt32LE(value, places[0] - base + 4 * index)));
+  const before = poisoned(({ ram, places }) => [0xabba1234, 0x20000014].forEach((value, index) => ram.writeUInt32LE(value, places[0] - base + 4 * index)));
   assert.deepEqual([damageOf(before, before.heaps).kind, damageOf(before, before.heaps).block.size], ['head', 64]);
 });
 
@@ -144,8 +149,8 @@ test('a block belongs to a task, a variable, another block or nobody', () => {
   findOwners({ ram, address: base }, heaps, symbols, [{ task: base + 0x20, stack, top: stack, end: stack + 64, name: 'main' }], [stack + 32]);
   const owners = heaps[0].blocks.filter((one) => !one.free).map((one) => one.owner);
   assert.deepEqual(owners, [
-    { kind: 'stack', root: 'task', name: 'main' }, { kind: 'global', root: 'global', name: 's_list' },
-    { kind: 'block', root: 'global', name: 's_list', from: first }, undefined,
+    { kind: 'stack', root: 'task', name: 'main' }, { kind: 'global', root: 'global', name: 's_list', variable: base + 0x200 },
+    { kind: 'block', root: 'global', name: 's_list', variable: base + 0x200, from: first }, undefined,
   ]);
   assert.deepEqual(HeapView.owners(heaps).map(({ name, bytes, count }) => [name, bytes, count]), [['s_list', 72, 2], ['main', 64, 1], ['No owner found', 24, 1]]);
   assert.match(HeapView.say(heaps[0].blocks[3]), /The block at 0x[0-9a-f]{8} points to it.*variable s_list/);
@@ -211,7 +216,11 @@ test('a core dump that ends a heap too early shows the blocks to look at first',
   // The allocator leaves the place of a free block in its last word, and the app did not write that.
   second.bytes.writeUInt32LE(second.address - 8, second.bytes.length - 4);
   assert.equal(look([first, second], [task]).before[0].used, false);
-  [0xabba1234, 20, 0, 0, 0, 0, 0, 0xbaad0078].forEach((value, at) => first.bytes.writeUInt32LE(value, 4 * at));
+  const write = (part, values) => values.forEach((value, at) => part.bytes.writeUInt32LE(value, 4 * at));
+  write(first, [0xabba1234, 20, 0, 0, 0, 0, 0, 0xbaad0078]);
+  assert.equal(look(used).broken, null, 'data that looks like one guard, in an app without heap poisoning');
+  used.slice(1).forEach((one) => write(one, [0xabba1234, 0, 0xbaad5678]));
+  assert.equal(look([first], [task]).broken, 'guard');
   assert.deepEqual([look(used).broken, look(used).before[0].owner], ['guard', 's_name']);
   assert.equal(savedHeap([part(third.address, 16)], symbols, [task], layout), null, 'the usual core dump has no heap');
   ram.writeUInt32LE(heap, heap + layout.next - base);

@@ -17,6 +17,12 @@ function guardOf(bytes) {
   return { asked, good: asked <= bytes.length - 12 && bytes.readUInt32LE(8 + asked) === tail };
 }
 
+// Heap poisoning is on for all blocks or for none. In an app without it a block can have the same value by chance.
+function checkGuards(blocks) {
+  const guarded = blocks.filter((one) => one.guard);
+  if (2 * guarded.length <= blocks.filter((one) => !one.free).length) for (const block of guarded) delete block.guard;
+}
+
 // The heaps with their blocks, or null if the app has not made them yet. `layout` has the places of
 // the fields of heap_t, which depend on the settings of the app. A heap whose blocks cannot be
 // followed to its end has a `problem` and the blocks up to there.
@@ -41,6 +47,7 @@ function readHeaps({ chip, ram, address }, list, layout) {
     else if (handle) walk(heap, end, handle, lock);
     else heap.problem = 'ESP-IDF has not opened this heap yet.';
   }
+  checkGuards(heaps.flatMap((heap) => heap.blocks));
   // ESP-IDF can make a heap inside a block of another one, as it does to keep some RAM for DMA.
   for (const block of heaps.flatMap((heap) => heap.blocks)) {
     if (!block.free && heaps.some(({ start }) => start >= block.address && start < block.address + block.size)) block.heap = true;
@@ -164,10 +171,10 @@ function findOwners({ ram, address }, heaps, symbols, tasks = [], sps = []) {
     if (found.size) pointing.push([name, place]);
     for (const [block, exact] of found) {
       const old = best.get(block);
-      if (!old || (exact && !old.exact) || (exact === old.exact && size < old.size)) best.set(block, { name: name.slice(0, 200), exact, size });
+      if (!old || (exact && !old.exact) || (exact === old.exact && size < old.size)) best.set(block, { name: name.slice(0, 200), variable: place, exact, size });
     }
   }
-  for (const [block, { name }] of best) block.owner ??= { kind: 'global', root: 'global', name };
+  for (const [block, { name, variable }] of best) block.owner ??= { kind: 'global', root: 'global', name, variable };
   const follow = (blocks) => {
     for (const block of blocks) {
       const from = Math.max(block.address, block.top ?? 0);
@@ -278,9 +285,10 @@ function savedHeap(pieces, symbols, tasks, layout) {
   }
   const full = heaps.filter((heap) => heap.blocks.length);
   if (!full.length) return null;
+  checkGuards(full.flatMap((heap) => heap.blocks));
   const behind = ({ blocks }) => blocks.at(-1).address + blocks.at(-1).size;
-  // What was allocated at the place where a heap ends in the file. Its size is not known.
-  const nexts = full.map((heap) => ({ address: behind(heap) + overhead, size: 8, free: false }));
+  // What was allocated at the place where a heap ends in the file. Its size is not known, so it gets the smallest one.
+  const nexts = full.map((heap) => ({ address: behind(heap) + overhead, size: 12, free: false }));
   findOwners({ ram, address: from }, [...full, { blocks: nexts }], symbols, tasks);
 
   const about = (block) => {
@@ -289,7 +297,7 @@ function savedHeap(pieces, symbols, tasks, layout) {
     const last = bytes.readUInt32LE(bytes.length - 4);
     // The allocator leaves the place of the block there when it was free before.
     const used = block.guard ? !block.guard.good : last !== 0 && last !== block.address - 8;
-    return { address: block.address, size: block.size, owner: block.owner?.name ?? null, global: block.owner?.kind === 'global', used, text };
+    return { address: block.address, size: block.size, owner: block.owner?.name ?? null, global: block.owner?.kind === 'global', variable: block.owner?.variable ?? null, used, text };
   };
   const spoiled = full.flatMap((heap) => heap.blocks).find((one) => one.guard?.good === false);
   if (spoiled) return { broken: 'guard', at: spoiled.address + spoiled.size, before: [about(spoiled)], next: null, lost: [] };
