@@ -707,8 +707,11 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 :is(#point, #register) :is(label, input:not(#register-value)) { grid-column: 1 / -1; }
 :is(#point, #register) input { font-family: var(--mono); font-size: 14px; }
 
-/* The console. Folded, it keeps the line to type in. */
+/* The console. Only its upper edge changes its height, never what it shows. Folded, it keeps the line to type in. */
 .esp > .console { position: relative; overflow: visible; }
+.console:not([data-folded]) { height: var(--tall); }
+.console > :is(#said, #log, #uart, #nothing) { flex: 1; min-height: 0; }
+.console > :is(#send, #hint) { flex: none; }
 .console .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 34px; padding-inline: 8px 10px; border-bottom: 1px solid var(--hair); }
 .console h2 { margin: 0; }
 #fold { min-height: 28px; padding: 0 8px; border: 0; background: none; font-weight: 650; font-size: 15px; }
@@ -718,7 +721,7 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 .console [data-view] { flex: none; white-space: nowrap; min-height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--soft); font-size: 14px; }
 .console [data-view][aria-pressed=true] { color: var(--pen); font-weight: 650; }
 #save-log { min-height: 26px; padding-block: 0; font-size: 13px; }
-#log { height: var(--tall); margin: 0; padding: 4px 14px; overflow: auto; font: 12.5px/1.5 var(--mono); }
+#log { margin: 0; padding: 4px 14px; overflow: auto; font: 12.5px/1.5 var(--mono); }
 :is(#errors, .problem-count) { padding: 0 6px; border-radius: 9px; background: var(--bad); color: var(--bg); font-size: 12px; }
 :is(#errors, .problem-count):empty { display: none; }
 #log .error { color: var(--bad); font-weight: 600; }
@@ -726,7 +729,7 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 .console [hidden] { display: none; }
 #search { width: 180px; min-height: 26px; padding: 0 8px; font-size: 13px; }
 #edge { position: absolute; inset: -6px 0 auto; height: 10px; cursor: ns-resize; touch-action: none; }
-#said { height: var(--tall); overflow: auto; font: 13px/1.5 var(--mono); }
+#said { overflow: auto; font: 13px/1.5 var(--mono); }
 #nothing { margin: 0; padding: 6px 14px; color: var(--soft); font-size: 14px; }
 .call { padding: 3px 14px; border-left: 3px solid transparent; overflow-wrap: anywhere; white-space: pre-wrap; }
 .call.shown { border-color: var(--pen); }
@@ -748,7 +751,7 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 #say { display: flex; flex: 100 1 180px; gap: 8px; }
 #say[hidden] { display: none; }
 #say-line { flex: 1; min-width: 0; min-height: 28px; padding: 0 8px; font: 13px var(--mono); }
-.console #uart { display: flex; flex-direction: column; height: var(--tall); padding-inline: 14px; }
+.console #uart { display: flex; flex-direction: column; padding-inline: 14px; }
 .console #uart[hidden] { display: none; }
 .console #uart .line :is(select, button) { min-height: 28px; padding-block: 0; font-size: 14px; }
 #hint:empty, .console[data-folded] :is(#said, #log, #uart, #nothing, #search, #save-log, #edge) { display: none; }

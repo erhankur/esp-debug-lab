@@ -156,15 +156,14 @@ function EspConsole({ send, open }) {
     count();
   }
 
-  const height = () => Math.max($('said').offsetHeight, $('log').offsetHeight, $('uart').offsetHeight);
   // The upper edge moves with the pointer or with the arrow keys.
   function resize(wanted) {
-    const value = Math.round(Math.min(innerHeight * 0.6, Math.max(60, wanted)));
+    const value = Math.round(Math.min(innerHeight * 0.6, Math.max(140, wanted)));
     $('console').style.setProperty('--tall', `${value}px`);
     $('edge').setAttribute('aria-valuenow', value);
   }
   $('edge').addEventListener('pointerdown', (event) => {
-    const from = event.clientY + height();
+    const from = event.clientY + $('console').offsetHeight;
     $('edge').setPointerCapture(event.pointerId);
     $('edge').onpointermove = (move) => resize(from - move.clientY);
     $('edge').onlostpointercapture = () => { $('edge').onpointermove = null; };
@@ -173,7 +172,7 @@ function EspConsole({ send, open }) {
     const step = { ArrowUp: 20, ArrowDown: -20 }[event.key];
     if (!step) return;
     event.preventDefault();
-    resize(height() + step);
+    resize($('console').offsetHeight + step);
   });
 
   $('fold').addEventListener('click', () => fold($('console').hasAttribute('data-folded')));
@@ -208,7 +207,7 @@ function EspConsole({ send, open }) {
     if (at !== undefined) reveal(explained[at]);
   });
 
-  resize(Math.max(140, innerHeight * 0.2));
+  resize(Math.max(215, innerHeight * 0.2 + 75));
   view('said');
   fold(innerHeight >= 860);
   // Shows other commands and another log in place of these.

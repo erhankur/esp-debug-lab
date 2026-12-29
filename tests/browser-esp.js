@@ -243,10 +243,19 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
   await run('document.getElementById("search").value = "targets"; document.getElementById("search").dispatchEvent(new Event("input"))');
   assert.equal(await run('document.querySelectorAll("#said .call:not([hidden])").length'), 1);
   await run('document.getElementById("search").value = ""; document.getElementById("search").dispatchEvent(new Event("input"))');
-  const tall = await run('document.getElementById("said").offsetHeight');
+  // Only its edge changes the height of the console, not what it shows.
+  const tall = await run('document.getElementById("console").offsetHeight');
+  const heights = await run(`(() => {
+    const [box, search, hint] = ["console", "search", "hint"].map((id) => document.getElementById(id));
+    const found = ["log", "uart", "said"].map((name) => { document.querySelector('[data-view=' + name + ']').click(); return box.offsetHeight; });
+    for (const text of ["no such text", ""]) { search.value = text; search.dispatchEvent(new Event("input")); found.push(box.offsetHeight); }
+    hint.textContent = "a hint"; found.push(box.offsetHeight); hint.textContent = "";
+    return found;
+  })()`);
+  assert.deepEqual(heights, heights.map(() => tall));
   await run('document.getElementById("edge").focus()');
   await press('ArrowUp');
-  assert.equal(await run('document.getElementById("said").offsetHeight'), tall + 20);
+  assert.equal(await run('document.getElementById("console").offsetHeight'), tall + 20);
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   await shoot('esp-registers', false);
   await run('document.getElementById("line").value = "flash erase_address 0x3f0000 0x1000"; document.getElementById("send").requestSubmit()');
