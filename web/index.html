@@ -26,7 +26,7 @@
 <details><summary>Files that open here</summary>
 <p><code>.oujt</code> is a recording that OpenOCD wrote of everything on the USB cable, with the exact time of each USB call.</p>
 <p><code>.zip</code> is a session that was saved here.</p>
-<p>A core dump of ESP-IDF opens as an ELF file, as base64, as it was in the flash, or inside a UART log. A UART log with only the registers and the stack of a crash opens too, and shows the calls. Both need the ELF file of the app, and the server of ESP Debug Lab on this computer with ESP-IDF. Heap damage, deadlocks and the stack left are only in a dump with <code>CONFIG_ESP_COREDUMP_CAPTURE_DRAM</code>.</p>
+<p>A core dump of ESP-IDF opens as an ELF file, also as read from the flash partition, as base64, or inside a UART log. A UART log with only the registers and the stack of a crash opens too, and shows the calls. Both need the ELF file of the app, and the server of ESP Debug Lab on this computer with ESP-IDF. Heap damage, deadlocks and the stack left are only in a dump with <code>CONFIG_ESP_COREDUMP_CAPTURE_DRAM</code>.</p>
 <p>What OpenOCD printed opens too. From debug level 3 on, such a log names each command and has its time.</p></details>
 <details><summary>What stays on this computer</summary>
 <p>Everything. A file stays in this browser. Only the instructions that OpenOCD wrote into the program buffer, and a core dump with its ELF file, go to ESP Debug Lab's server on this computer, which explains them.</p>
@@ -44,7 +44,7 @@
 <p>Or drop it here.</p>
 <ul class="opens">
 <li><b>Saved session</b> <code>.zip</code></li>
-<li><b>Core dump</b> ELF, base64 or flash content</li>
+<li><b>Core dump</b> ELF or base64</li>
 <li><b>UART log</b> of a crash</li>
 <li><b>USB/JTAG recording</b> <code>.oujt</code></li>
 <li><b>OpenOCD log</b></li>

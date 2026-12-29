@@ -104,9 +104,8 @@ Press **Open a file** on the start page, or drop the file there. Everything stay
 | Saved session | `.zip` | no |
 | USB/JTAG recording of OpenOCD | `.oujt` | no |
 | OpenOCD log | `.log`, `.txt` | no |
-| Core dump as an ELF file | `.elf`, `.core` | yes |
+| Core dump as an ELF file, also as read from the flash partition | `.elf`, `.core`, `.bin`, `.dmp` | yes |
 | Core dump as base64 | `.b64`, `.txt` | yes |
-| Core dump as it was in the flash | `.bin`, `.dmp` | yes |
 | UART log of a crash, with a core dump or with only the registers and the stack | `.log`, `.txt` | yes |
 
 A crash also needs the ELF file of the same build and an installed ESP-IDF. A core dump shows more than the registers and the stack. Build the app with `CONFIG_ESP_COREDUMP_CAPTURE_DRAM` to see heap damage, deadlocks and the stack that each task has left. The result can be saved as a session that opens everywhere.
