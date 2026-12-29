@@ -58,6 +58,16 @@ test('the answer says what the hardware trace did, and the core dump is folded',
   assert.doesNotMatch(draw({ info: '' }), /Core dump/);
 });
 
+test('a log with only the registers and the stack of a crash is found, also with other lines in it', () => {
+  const log = `ESP-ROM:esp32c5-eco3-20250704\n${panic}`.replace('MEPC', '0x4200e256: app_main at main.c:3\n--- 0x4200e256: app_main\nMEPC').split('\n').map((one) => `2026-12-29 10:11:12 ${one}`).join('\n');
+  const found = Crash.panicOf(log);
+  assert.deepEqual(found, { panic: Crash.panicOf(panic).panic, printed: '9d9d44da7', reason: "Guru Meditation Error: Core  0 panic'ed (Store access fault).", chip: 'esp32c5' });
+  assert.doesNotMatch(found.panic, /main/);
+  assert.equal(Crash.panicOf(panic).chip, null);
+  assert.equal(Crash.panicOf('Info : [esp32c5] Examined'), null);
+  assert.equal(Crash.panicOf(`${panic}${start}\nQUJD\n${end}`), null, 'its core dump says more');
+});
+
 test('a hardware trace counts only if the panic froze it and all of it is in the RAM', () => {
   const address = 0x40800000;
   const symbols = [{ name: 'g_esp_riscv_trace_snapshot', address, size: 32 }];

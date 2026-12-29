@@ -122,6 +122,8 @@ input { font: inherit; color: var(--ink); background: var(--bg); min-height: 44p
 #begin .file { margin-top: 24px; background: none; color: var(--pen); border: 2px solid var(--pen); }
 #begin .file:hover { background: var(--tint); }
 #begin p { margin: 8px 0 0; color: var(--soft); font-size: 15px; }
+.opens { margin: 10px 0 0; padding: 0; list-style: none; color: var(--soft); font-size: 15px; line-height: 1.7; }
+.opens b { color: var(--ink); font-weight: 600; }
 #boards button { display: block; width: 100%; margin-top: 10px; text-align: left; }
 #boards small { display: block; color: var(--soft); overflow-wrap: anywhere; }
 @media (max-width: 900px) {

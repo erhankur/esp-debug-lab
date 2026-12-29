@@ -190,6 +190,14 @@ function createEsp(place) {
     return { ...report, functions: await readCalls(dump.elf, symbols, report.tasks) };
   }
 
+  function parsePanic(bytes) {
+    try {
+      const { panic, printed = '', reason = '' } = JSON.parse(bytes.toString());
+      if ([panic, printed, reason].every((one) => typeof one === 'string') && panic) return { panic, printed, reason };
+    } catch {}
+    throw refuse('The request is not valid.');
+  }
+
   // The same for a core dump that ESP-IDF made, with what it says about the heaps. The code that sets
   // the variable to look at first goes to the calls of the crashed task.
   async function explainSaved(dump, symbols) {
@@ -372,18 +380,27 @@ function createEsp(place) {
     },
 
     // Why an app crashed whose core dump came as a file. It needs no chip and no session. The first `size`
-    // bytes are the core dump, and the ELF file of the app follows.
-    async dump({ size, name, bytes }) {
+    // bytes are the core dump, and the ELF file of the app follows. With `panic` they are what `Crash.panicOf`
+    // found in a log.
+    async dump({ size, name, bytes, panic = false }) {
       if (!Number.isInteger(size) || size < 64 || size >= bytes.length) throw refuse('The request is not valid.');
       const [core, app] = [bytes.subarray(0, size), bytes.subarray(size)];
-      const chip = chipOf(core);
-      if (!chip) throw refuse('This core dump does not name a RISC-V chip that ESP Debug Lab knows. Xtensa chips such as the ESP32 and the ESP32-S3 are not supported yet.');
+      const said = panic ? parsePanic(core) : null;
+      if (said && (app.length < 20 || app.readUInt32BE(0) !== 0x7f454c46)) throw refuse('This is no ELF file. Choose the ELF file of the application, not the .bin.');
+      if (said && app.readUInt16LE(18) !== 243) throw refuse('This app is not for a RISC-V chip. Xtensa chips such as the ESP32 and the ESP32-S3 are not supported yet.');
+      if (said?.printed && !createHash('sha256').update(app).digest('hex').startsWith(said.printed)) throw refuse('The crash in this log is that of another build than this ELF file.');
+      const chip = said ? null : chipOf(core);
+      if (!said && !chip) throw refuse('This core dump does not name a RISC-V chip that ESP Debug Lab knows. Xtensa chips such as the ESP32 and the ESP32-S3 are not supported yet.');
       const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'esp-debug-lab-dump-'));
       try {
         const elf = path.join(folder, 'app.elf');
         fs.writeFileSync(elf, app);
         const symbols = await readSymbols(elf);
         if (symbols.length === 0) throw refuse('This file has no symbols. Choose the ELF file of the application, not the .bin.');
+        if (said) {
+          const [report, place] = await Promise.all([readPanic({ elf, ...said }), placeOf(elf, String(name ?? ''), app)]);
+          return { from: 'panic', place, ...report };
+        }
         const file = core.readUInt32BE(0) === 0x7f454c46 ? { core } : { dump: core, kind: 'raw' };
         const [report, place] = await Promise.all([explainSaved({ folder, elf, chip, ...file }, symbols), placeOf(elf, String(name ?? ''), app)]);
         return { from: 'file', chip, place, ...report };
@@ -395,7 +412,7 @@ function createEsp(place) {
     // Why the app crashed. The core dump that the app printed is the best, and the page brings it.
     // Without one a chip that stands still in the crash is read, and last come the printed registers.
     // `old` says that nobody listens to the port now, so the dump can be that of an earlier crash.
-    async crash({ id, dump, panic, printed, old }) {
+    async crash({ id, dump, panic, printed, reason, old }) {
       const found = current(id);
       if (!found.elf) throw refuse('Choose the ELF file of the application first. Without it nobody knows which code crashed.');
       stayAwake();
@@ -434,7 +451,7 @@ function createEsp(place) {
       if (typeof panic !== 'string' || !panic) throw refuse('The chip is not halted in a crash, and the UART console has no core dump and no registers of one. If you think that the heap is damaged, halt the chip and press again.');
       // This tool does not look whether the file fits.
       if (typeof printed === 'string' && printed && !found.sha.startsWith(printed)) throw refuse('The crash in the UART console is that of another app than this ELF file.');
-      return { from: 'panic', ...await readPanic({ elf, chip, panic }) };
+      return { from: 'panic', ...await readPanic({ elf, panic, reason }) };
     },
 
     // Lists the code that writes to a variable, and halts at a write of the value `until`. Each call is

@@ -79,5 +79,5 @@ if (options[0].endsWith('tasks.py')) {
   }
   console.log(`# esp-riscv-trace ${what}\n# ${what === 'history' ? 'history' : 'window'} <b>${fs.readFileSync(file, 'utf8')}</b>\n0x40800dbe  app_main() ${'long '.repeat(40)}`);
 } else {
-  process.stdout.write(`0x42000000 in broken ()\n${fs.readFileSync(0, 'utf8').split('\n')[0]} for ${options[3]}\n`);
+  process.stdout.write(`#0  0x42000000 in broken ()\n${fs.readFileSync(0, 'utf8').split('\n')[0]}\n`);
 }

@@ -30,7 +30,7 @@
   let others = []; // The recordings that can be drawn beside it.
   let aside = null; // What the page had before a saved session took its place.
   let told = null; // The recording that the words above the timeline are about.
-  let field = null; // The bytes of a core dump that came as a file.
+  let field = null; // A core dump or a crash log that came as a file, as { bytes, panic }. `panic` is null for a core dump.
   let chosen = null; // One group, access or transfer.
   let busy = false;
   let seen = null; // The registers and the code at the last halt.
@@ -101,7 +101,7 @@
     $('changes-stop').disabled = !following;
     $('heap-read').disabled = busy || !halted();
     for (const button of $('boards').querySelectorAll('button')) button.disabled = busy;
-    const [kind, words] = document.body.dataset.file ? ['', { recording: 'Recording', session: 'Saved session', log: 'Log', 'core dump': 'Core dump' }[document.body.dataset.file]] : !state ? ['', last ? 'Session ended' : ''] : state.running ? ['running', 'Running'] : state.name === 'halted' ? ['stop', state.core === null || state.core === undefined ? 'Halted' : `Halted, core ${state.core}`] : ['waiting', String(state.name).replace(/^./, (first) => first.toUpperCase())];
+    const [kind, words] = document.body.dataset.file ? ['', { recording: 'Recording', session: 'Saved session', log: 'Log', 'core dump': field?.panic ? 'Crash log' : 'Core dump' }[document.body.dataset.file]] : !state ? ['', last ? 'Session ended' : ''] : state.running ? ['running', 'Running'] : state.name === 'halted' ? ['stop', state.core === null || state.core === undefined ? 'Halted' : `Halted, core ${state.core}`] : ['waiting', String(state.name).replace(/^./, (first) => first.toUpperCase())];
     $('status').className = kind;
     $('status').textContent = words;
     $('status').title = kind === 'stop' ? `Halted at ${hex(state.pc)}` : '';
@@ -2196,7 +2196,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   const live = () => done.filter(({ kind }) => kind !== 'capture');
   $('keep').addEventListener('toggle', () => {
     const { log } = terminal.contents();
-    $('keep-what').textContent = field ? 'The file will have the explanation, the code of the calls and the core dump itself, which holds memory of the device.' : `The file will have ${count(live().length, 'recording')}, the telnet console, ${count(log.length, 'line')} of OpenOCD and ${count(uart.contents().length, 'line')} of the UART console${traced ? ', the last hardware trace' : ''}${profiled ? ', the last profile' : ''}${counted?.samples.length ? ', the samples of the cache counters' : ''}${spots?.list.length ? ', the hotspots' : ''}${watched?.samples.length ? ', the values of the live variables, which can be private' : ''}${changed ? ', who changes the variable' : ''}${heaped ? ', the heap with the RAM of the chip, which can hold passwords' : ''}. That is everything the page still has.`;
+    $('keep-what').textContent = field ? `The file will have the explanation, ${field.panic ? 'the registers and the stack' : 'the code of the calls and the core dump itself'}, which ${field.panic ? 'hold' : 'holds'} memory of the device.` : `The file will have ${count(live().length, 'recording')}, the telnet console, ${count(log.length, 'line')} of OpenOCD and ${count(uart.contents().length, 'line')} of the UART console${traced ? ', the last hardware trace' : ''}${profiled ? ', the last profile' : ''}${counted?.samples.length ? ', the samples of the cache counters' : ''}${spots?.list.length ? ', the hotspots' : ''}${watched?.samples.length ? ', the values of the live variables, which can be private' : ''}${changed ? ', who changes the variable' : ''}${heaped ? ', the heap with the RAM of the chip, which can hold passwords' : ''}. That is everything the page still has.`;
   });
   $('keep-now').addEventListener('click', () => during(async () => {
     const now = new Date();
@@ -2245,16 +2245,19 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     ExplainView.forget();
   }
 
-  // A core dump from a file. It is explained as soon as the ELF file of its app is there.
-  function openDump(bytes, file) {
+  // A core dump from a file, or the crash that `Crash.panicOf` found in a log. It is explained as soon as the ELF file of its app is there.
+  function openDump(bytes, file, panic = null) {
+    const kind = panic ? 'crash log' : 'core dump';
     setAside();
     present('core dump', true);
+    $('origin').textContent = `A ${kind} from a file`;
+    $('close').textContent = `Close ${kind}`;
     replace({ recordings: [], lines: [], log: [], uart: [], crash: null });
-    field = bytes;
+    field = { bytes, panic };
     $('name').textContent = file.name;
     $('elf-name').textContent = 'Add an ELF file';
-    document.title = `${file.name}, core dump`;
-    $('happened').innerHTML = headline('Core dump', '', [null, `${escape(file.name)}. Nothing is connected.`]);
+    document.title = `${file.name}, ${kind}`;
+    $('happened').innerHTML = headline(panic ? 'Crash log' : 'Core dump', '', [null, `${escape(file.name)}. Nothing is connected.`]);
     $('next').innerHTML = headline('Next', '', [null, 'Add the ELF file of the app that made it. It must be from the same build.']);
     $('tab-crash').hidden = false;
     sayCrash('Without the ELF file of the app nobody knows which code crashed.');
@@ -2268,9 +2271,10 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     $('elf-name').textContent = file.name;
     sayCrash('Looking at the crash. This can take some seconds.');
     try {
-      const { core, chip, place, ...found } = await ask('dump', new Uint8Array(await new Blob([field, file]).arrayBuffer()), `?size=${field.length}&name=${encodeURIComponent(file.name)}`);
-      drawCrash({ ...found, core: bytesOf(core) });
-      $('name').textContent = chip.toUpperCase().replace(/^ESP32(?=.)/, 'ESP32-');
+      const { core, chip, place, ...found } = await ask('dump', new Uint8Array(await new Blob([field.bytes, file]).arrayBuffer()), `?size=${field.bytes.length}&name=${encodeURIComponent(file.name)}${field.panic ? '&panic' : ''}`);
+      drawCrash({ ...found, ...(core && { core: bytesOf(core) }) });
+      const target = chip ?? field.panic?.chip;
+      if (target) $('name').textContent = target.toUpperCase().replace(/^ESP32(?=.)/, 'ESP32-');
       $('next').innerHTML = '';
       $('keep').hidden = false;
       sayCrash('');
@@ -2350,7 +2354,14 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       if (file.size > 400 << 20) throw new Error('The log is larger than 400 MB.');
       say(`Reading ${file.name}…`);
       try {
-        await showLog(await file.text());
+        const text = await file.text();
+        const panic = Crash.panicOf(text);
+        if (panic) {
+          openDump(new TextEncoder().encode(JSON.stringify(panic)), file, panic);
+          await Recent.keep('recording', file);
+          return undefined;
+        }
+        await showLog(text);
         putBack();
         present('log');
         $('name').textContent = file.name;

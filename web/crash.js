@@ -2,7 +2,11 @@
 'use strict';
 const Crash = {};
 {
-  const plain = (text) => text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\r/g, '').trim();
+  // A terminal can put the time before each line.
+  const plain = (text) => text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\r/g, '').trim().replace(/^\[?\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:[.,]\d+)?\]?\s+/, '');
+  const reasons = /Guru Meditation Error.*|abort\(\) was called.*|assert failed.*|\*\*\*ERROR\*\*\*.*|Task watchdog got triggered/;
+  // Only these lines count for the decoder. The monitor of ESP-IDF writes names of functions between them.
+  const printedState = /^(Core +\d register dump:|[A-Z][A-Z0-9_/-]* *: *0x[0-9a-f]{8}\b.*|Stack memory:|[0-9a-f]{8}: (0x[0-9a-f]{8} ?)+)$/;
   const sign = /^(Guru Meditation Error|abort\(\) was called|assert failed|Core +\d register dump:|=+ CORE DUMP START =+)/;
 
   // The last crash in these lines, or null. Its core dump is the best to have. Without one there
@@ -19,7 +23,8 @@ const Crash = {};
     const rest = all.slice(registers);
     const stack = rest.findLastIndex((one) => /^[0-9a-f]{8}: (0x[0-9a-f]{8} ?)+$/.test(one));
     const printed = rest.map((one) => /^ELF file SHA256: +([0-9a-f]+)/.exec(one)?.[1]).find(Boolean);
-    return stack < 0 ? {} : { panic: `${rest.slice(0, stack + 1).join('\n')}\n`, ...(printed && { printed }) };
+    const reason = all.slice(Math.max(0, registers - 15), registers).findLast((one) => reasons.test(one));
+    return stack < 0 ? {} : { panic: `${rest.slice(0, stack + 1).filter((one) => printedState.test(one)).join('\n')}\n`, ...(printed && { printed }), ...(reason && { reason: reasons.exec(reason)[0] }) };
   };
 
   // The core dump in a file as plain bytes, 'app' for the ELF file of an app, or null for anything else.
@@ -52,7 +57,7 @@ const Crash = {};
     file: ['the core dump file', ''],
     chip: ['the registers and the RAM of the halted chip', 'A hardware trace would say more. Start one before the crash, or let the app do it.'],
     dump: ['the core dump in the UART console', ''],
-    panic: ['the registers and the stack in the UART console', 'A core dump would say more. ESP-IDF prints one if its setting for core dumps is UART.'],
+    panic: ['the printed registers and the stack', 'A core dump would say more. ESP-IDF prints one if its setting for core dumps is UART.'],
   };
 
   const hex = (value) => `0x${value.toString(16).padStart(8, '0')}`;
@@ -152,6 +157,15 @@ const Crash = {};
   // In which task or interrupt some code ran.
   Crash.where = ({ task, core, interrupt }) => `${interrupt ? 'in an interrupt' : task ? `in the task ${DebugWords.escape(task)}` : 'in code of no known task'}${core === null || core === undefined ? '' : ` on core ${core}`}`;
 
+  // The crash in a UART log that has only the registers and the stack, and the chip if the log names it.
+  Crash.panicOf = (text) => {
+    const lines = text.split('\n').map((one) => ({ text: one }));
+    const found = Crash.find(lines);
+    if (!found?.panic) return null;
+    const boot = lines.findLast((one) => /ESP-ROM:esp32/.test(one.text));
+    return { ...found, chip: boot ? /ESP-ROM:(esp32[a-z]*\d*)/.exec(boot.text)[1] : null };
+  };
+
   Crash.draw = (report, live = false, traces = true) => {
     if (!report) return '';
     const { escape } = DebugWords;
@@ -162,7 +176,7 @@ const Crash = {};
     const missing = left === null ? 'Tasks can be missing, because the lists of FreeRTOS could not be read.' : left ? `${left} ${left === 1 ? 'task is' : 'tasks are'} missing, because the crash broke the lists of FreeRTOS or the stack is not in the internal RAM.` : '';
     const blind = ['file', 'dump'].includes(from) && !report.heap && !report.waits && /^Crash: Task watchdog/m.test(text) ? 'This core dump cannot show tasks that wait for each other. ESP-IDF saves what it needs with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.' : '';
     const title = /^Crash: (.+)$/m.exec(text)?.[1] ?? text.split('\n')[0];
-    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved(report) : ''}${(report.spoiled ?? []).map(spoiled).join('')}${(report.waits ?? []).map(waiting).join('')}${stacks(report)}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>Core dump, with registers and tasks</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
+    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved(report) : ''}${(report.spoiled ?? []).map(spoiled).join('')}${(report.waits ?? []).map(waiting).join('')}${stacks(report)}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>${from === 'panic' ? 'Registers and stack, as the chip printed them' : 'Core dump, with registers and tasks'}</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
   };
   Crash.sources = Object.keys(sources);
 

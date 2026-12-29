@@ -411,6 +411,16 @@ test('a crash is explained from the halted chip, or else from what the app print
     assert.match((await file(flash)).text, /^Crash: text/, 'the content of the flash goes to the tool as it is');
     assert.match((await file(Buffer.alloc(100))).error, /Xtensa chips/);
     assert.match((await ask('dump?size=100', Buffer.alloc(100))).error, /not valid/);
+    // A log can have only the registers and the stack.
+    const log = (said, app = elf) => ask(`dump?size=${JSON.stringify(said).length}&name=app.elf&panic`, Buffer.concat([Buffer.from(JSON.stringify(said)), app]));
+    const said = { panic: `Core  0 register dump:\n${'MEPC    : 0x42000000  '.repeat(4)}\n`, reason: 'abort() was called' };
+    const { from, text: calls } = await log(said);
+    assert.deepEqual([from, calls], ['panic', 'Crash: abort() was called\n#0  0x42000000 in broken ()\nCore  0 register dump:']);
+    assert.match((await log({ ...said, printed: 'fffffffff' })).error, /another build/);
+    assert.match((await log({ ...said, reason: 1 })).error, /not valid/);
+    const xtensa = Buffer.from(elf);
+    xtensa.writeUInt16LE(94, 18);
+    assert.match((await log(said, xtensa)).error, /not for a RISC-V chip/);
     assert.deepEqual(fs.readdirSync(folder).filter((one) => one.startsWith('esp-debug-lab-dump-')), [], 'the files are gone');
     // The other tasks go along. One waits, one runs on the second core and one has its stack elsewhere.
     assert.equal(halted.left, null);
@@ -459,7 +469,7 @@ test('a crash is explained from the halted chip, or else from what the app print
     assert.equal((await ask('crash', { id, dump: 'QUJD\n'.repeat(400000) })).from, 'dump');
     const panic = 'Core  0 register dump:\n';
     const printed = createHash('sha256').update(elf).digest('hex').slice(0, 9);
-    assert.equal((await ask('crash', { id, panic, printed })).text, '0x42000000 in broken ()\nCore  0 register dump: for esp32c5');
+    assert.equal((await ask('crash', { id, panic, printed })).text, '#0  0x42000000 in broken ()\nCore  0 register dump:');
     assert.match((await ask('crash', { id, panic, printed: 'fffffffff' })).error, /another app/);
     await ask('close', { id });
   } finally {

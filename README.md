@@ -6,18 +6,43 @@
 
 ## Features
 
-- **Explain a crash**: the reason, the source line and the calls that led there. Also from a core dump file of a device in the field, without a board.
+**Find out why it crashed**
+
+- **Explain a crash**: the reason, the source line, the calls that led there, and the code and registers of each task.
+- **Analyse a crash from the field, without a board**: from a core dump file, or from a UART log with the registers and the stack.
 - **Find who damaged the heap**: the damaged block, and in many cases the line that wrote into it.
-- **See the heap**: every block, what it holds and who points to it.
-- **Watch variables live** while the app runs.
+- **Find a deadlock**: which task waits for which mutex, who holds it, and the line where it waits.
+- **Find a damaged task (TCB)**: what was written over it, and the code to look at first.
+- **See the stack of each task**: how much was never used, which one is full, and a function that calls itself without end.
+
+**Look into the running app**
+
+- **Watch variables live** while the app runs, fields of a struct included.
 - **Find who changes a variable**, or halt when it becomes a certain value.
+- **See the heap**: every block, what it holds and who points to it.
 - **Trace instructions**: the last calls and instructions before a stop or a crash.
-- **Profile a running app**: hot lines and a flame graph.
+- **Profile a running app**: hot lines and a flame graph, which can be saved for speedscope.
 - **Monitor the cache**: accesses and misses, live, and the functions that cause them.
-- **Look inside the debugger**: every command, down to the bits on the JTAG wires.
-- **Understand OpenOCD errors** in plain words, with possible causes.
-- **Debug as usual**: halt, step, breakpoints, source and assembly, registers, memory, OpenOCD and UART consoles.
+
+**Look inside the debugger**
+
+- **USB traffic**: every transfer that OpenOCD sends (TX) and that the chip's USB-Serial-JTAG answers (RX), on a timeline.
+- **JTAG commands**: each scan of a command, the debug registers it reads or writes, and what their fields and error codes mean.
+- **JTAG signals**: TCK, TMS, TDI and TDO, bit by bit.
+- **Timing**: where the time of a command went, and two commands side by side.
+- **Problems**: failed commands and OpenOCD errors in plain words, with possible causes. Your `sdkconfig` makes them more exact.
+
+**Debug as usual**
+
+- **Control**: halt, step, resume, reset, hardware and software breakpoints.
+- **Code**: source and assembly at the place where the chip stands.
+- **Registers and memory**: read any register, read and write memory by address or by name.
+- **Consoles**: OpenOCD's telnet console, its log, and the UART of the app.
+
+**Keep and share**
+
 - **Save a session** in one file, and open all of it later without the chip.
+- **Open files** of many kinds, such as core dumps, logs and USB/JTAG recordings. See [Files that open](#files-that-open).
 
 ## See it work
 
@@ -82,9 +107,9 @@ Press **Open a file** on the start page, or drop the file there. Everything stay
 | Core dump as an ELF file | `.elf`, `.core` | yes |
 | Core dump as base64 | `.b64`, `.txt` | yes |
 | Core dump as it was in the flash | `.bin`, `.dmp` | yes |
-| UART log with a core dump in it | `.log`, `.txt` | yes |
+| UART log of a crash, with a core dump or with only the registers and the stack | `.log`, `.txt` | yes |
 
-A core dump also needs the ELF file of the same build and an installed ESP-IDF. Build the app with `CONFIG_ESP_COREDUMP_CAPTURE_DRAM` to see heap damage, deadlocks and the stack that each task has left. The result can be saved as a session that opens everywhere.
+A crash also needs the ELF file of the same build and an installed ESP-IDF. A core dump shows more than the registers and the stack. Build the app with `CONFIG_ESP_COREDUMP_CAPTURE_DRAM` to see heap damage, deadlocks and the stack that each task has left. The result can be saved as a session that opens everywhere.
 
 ### With a board
 
@@ -121,7 +146,7 @@ If you have the OpenOCD branch, build it and start the server with `ESP_OPENOCD=
 | Feature | Chips | Also needs |
 | --- | --- | --- |
 | Live variables, who changes a variable | all RISC-V | |
-| Crash explanation, heap | all RISC-V | ESP-IDF with `esp-coredump` 1.18 or newer |
+| Crash explanation, heap, deadlocks, stacks | all RISC-V | ESP-IDF with `esp-coredump` 1.18 or newer |
 | Instruction trace, profile | all RISC-V except ESP32-C2 and ESP32-C3 | `esp-riscv-trace` 0.4.0 or newer, and an app built with `CONFIG_ESP_RISCV_TRACE_ENABLE` and `CONFIG_ESP_RISCV_TRACE_OPENOCD` |
 | Cache monitor | ESP32-C5, ESP32-P4 | |
 | Functions that miss the cache | ESP32-C5 | the same as for a trace |

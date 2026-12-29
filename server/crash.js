@@ -356,13 +356,16 @@ function readReport(file, core) {
   }
 }
 
+// The decoder takes only some chip names, but works the same for each RISC-V chip.
 const decoder = `import sys
 from esp_idf_panic_decoder import PanicOutputDecoder
-sys.stdout.buffer.write(PanicOutputDecoder('riscv32-esp-elf-', sys.argv[1], sys.argv[2]).process_panic_output(sys.stdin.buffer.read()))`;
+sys.stdout.buffer.write(PanicOutputDecoder('riscv32-esp-elf-', sys.argv[1], 'esp32c3').process_panic_output(sys.stdin.buffer.read()))`;
 
 // The calls before a crash of which only the registers and the stack were printed.
-async function readPanic({ elf, chip, panic }) {
-  return { tool: 'esp-idf-panic-decoder', text: (await run(tools(), ['-c', decoder, elf, chip], { input: panic })).trim() };
+async function readPanic({ elf, panic, reason }) {
+  const calls = (await run(tools(), ['-c', decoder, elf], { input: panic })).trim();
+  if (!/^#0 /m.test(calls)) throw refuse('The registers and the stack of the crash are not complete, so its calls cannot be found.');
+  return { tool: 'esp-idf-panic-decoder', text: typeof reason === 'string' && reason ? `Crash: ${reason.slice(0, 500)}\n${calls}` : calls, info: panic.trim() };
 }
 
 module.exports = { chipOf, coreOf, ramIn, readBlocks, readDump, readPanic, ramCore, readTasks, romsOf, run, tools, traceOf };
