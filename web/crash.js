@@ -121,7 +121,7 @@ const Crash = {};
     const nameOf = ({ owner, global }) => (global ? `<code>${escape(owner)}</code>` : owner ? `a block of ${escape(owner)}` : 'a block without a known owner');
     if (broken === 'twice' || broken === 'freed') {
       const twice = broken === 'twice';
-      return `<details class="reason" open><summary>${twice ? 'A block was freed twice.' : 'A block was used after it was freed, so the crash may come from other code than the one that crashed.'}</summary>${written(by, twice)}`
+      return `<details class="reason" open><summary>${twice ? 'A block was freed twice.' : 'A block may have been used after it was freed. The crash then comes from other code than the one that crashed.'}</summary>${written(by, twice)}`
         + `<p>${twice ? `The block at ${hex(at + 4)} was freed again although it was free. The calls of the task show the second free, not the first.` : `The app crashed in <code>malloc</code> or <code>free</code> at the free memory that begins at ${hex(at + 4)}. Usually something wrote there after it was freed.`}</p>`
         + (next ? `<p><mark>Look here first</mark> <code>${escape(next)}</code> still points there.</p>` : '')
         + (live && !by ? search(live, 'heap', at, twice) : '') + '</details>';
@@ -130,7 +130,7 @@ const Crash = {};
     const why = {
       guard: `The guard of a block was overwritten at ${hex(at)}.`,
       proved: `The blocks cannot be followed behind ${hex(at)}, but the heap goes on. The memory of ${lost.length > 1 ? 'the tasks' : 'the task'} ${names} is there.`,
-      stopped: `The app crashed in <code>malloc</code> or <code>free</code> at the memory behind ${hex(at)}. Either a block in front was written past its end, or something wrote there after it was freed.`,
+      stopped: `The app crashed in <code>malloc</code> or <code>free</code> at the memory behind ${hex(at)}. Either a block in front was written past its end, or something wrote there after it was freed.${heap.again ? ' It can also have been freed twice.' : ''}`,
       likely: `The blocks end at ${hex(at)}, but ${names} ${lost.length > 1 ? 'point' : 'points'} behind that place. This can also be an old pointer to a block that was freed.`,
     }[broken];
     const first = before.find((one) => one.used);

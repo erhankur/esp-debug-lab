@@ -231,7 +231,7 @@ function createEsp(place) {
     const pieces = ramIn(core);
     const crashed = report.tasks.find((one) => one.crashed);
     const heap = savedHeap(pieces, symbols, tasks, layout, {
-      words: crashed && allocatorWords(crashed, pieces, symbols, (pc) => EspMap.at(dump.chip, pc) === 'ROM'), twice: freedAgain.test(report.text),
+      words: crashed && allocatorWords(crashed, pieces, symbols, report.text, (pc) => EspMap.at(dump.chip, pc) === 'ROM'), twice: freedAgain.test(report.text),
     });
     const spoiled = damagedTasks(tasks, pieces, symbols, new Set(report.tasks.map((one) => one.task)));
     const block = !['freed', 'twice'].includes(heap?.broken) && heap?.before.find((one) => one.used);

@@ -238,14 +238,14 @@ test('a crash in the allocator leads to the block that it was at', () => {
   const { ram, places } = makeHeap(base, list, sizes);
   const part = (address, size) => ({ address, bytes: ram.subarray(address - base, address - base + size) });
   const used = sizes.flatMap(([size, busy], index) => (busy ? [part(places[index], size)] : []));
-  const symbols = [{ name: 'registered_heaps', address: list, size: 4, object: true }, { name: 's_old', address: base + 0x200, size: 4, object: true }, { name: 'heap_caps_free', address: 0x42000000, size: 64 }];
+  const symbols = [{ name: 'registered_heaps', address: list, size: 4, object: true }, { name: 's_old', address: base + 0x200, size: 4, object: true }, { name: 'heap_caps_free', address: 0x42000000, size: 64 }, { name: 'app', address: 0x42000100, size: 64 }];
   const end = (one) => one.address + one.bytes.length;
   const look = (word, more) => savedHeap([part(base, 0x1100), ...used], symbols, [], layout, { words: [0, word], ...more });
   const hole = used.findIndex((one, index) => used[index + 1] && used[index + 1].address !== end(one) + 4);
   ram.writeUInt32LE(end(used[hole]) + 4, 0x200);
   const freed = look(end(used[hole]) - 4);
   assert.deepEqual([freed.broken, freed.at, freed.next], ['freed', end(used[hole]), 's_old']);
-  assert.deepEqual(savedPlaces(freed).map(({ kind, at }) => [kind, at]), [['link', end(used[hole]) + 4]]);
+  assert.deepEqual(savedPlaces(freed).map(({ kind, at }) => [kind, at]), [['link', end(used[hole]) + 4], ['link', end(used[hole]) + 8]]);
   assert.deepEqual(savedPlaces(look(end(used[hole]) - 4, { twice: true })), [{ kind: 'twice', at: end(used[hole]) }]);
   const last = used.at(-1);
   last.bytes.fill(0);
@@ -253,19 +253,24 @@ test('a crash in the allocator leads to the block that it was at', () => {
   assert.equal(look(end(last) - 4, { twice: true }).broken, 'twice');
   last.bytes.fill('x');
   const stopped = look(end(last) - 4, { twice: true });
-  assert.equal(stopped.broken, 'stopped', 'text in the size can look like a free block');
-  assert.deepEqual(savedPlaces(stopped).at(-1).kind, 'link');
-  assert.equal(look(last.address - 8).broken, null, 'a block in use is no damage');
+  assert.equal(stopped.broken, 'stopped', 'the block in front is full, so its text can look like a free block');
+  assert.equal(savedPlaces(stopped).at(-1).kind, 'twice');
+  const next = used.findIndex((one, index) => used[index + 1]?.address === end(one) + 4);
+  assert.equal(look(end(used[next]) - 4).broken, null, 'a block in use is no damage');
+  assert.equal(savedHeap([part(base, 0x1100), ...used], symbols, [], layout, { words: [end(last) - 4, end(used[hole]) - 4] }).broken, null, 'one of two places');
 
   // Only a crash in the allocator counts, whose functions have no names in a new ROM.
   const stack = { address: base + 0x4000, bytes: Buffer.alloc(64) };
-  stack.bytes.writeUInt32LE(0x42000010, 8);
-  const words = (frames, rom) => allocatorWords({ registers: [{ name: 'SP', value: stack.address }, { name: 'A0', value: 7 }], frames }, [stack], symbols, () => rom);
+  stack.bytes.writeUInt32LE(0x42000010, 28);
+  const words = (frames, rom, text = '') => allocatorWords({ registers: [{ name: 'SP', value: stack.address }, { name: 'A0', value: 7 }], frames }, [stack], symbols, text, () => rom);
   assert.equal(words([{ pc: 1, name: 'app' }], false).length, 0);
-  assert.deepEqual(words([{ pc: 1, name: 'wrong_name' }], true).slice(0, 5), [stack.address, 7, 0, 0, 0x42000010]);
+  assert.deepEqual(words([{ pc: 1, name: 'wrong_name' }], true).slice(0, 5), [stack.address, 7, 0, 0, 0]);
   assert.equal(words([{ pc: 1, name: 'block_next' }, { pc: 2, name: 'tlsf_free' }], false).length, 18);
-  stack.bytes.fill(0);
-  assert.equal(words([{ pc: 1, name: 'ets_delay_us' }], true).length, 0, 'other code in the ROM');
+  assert.equal(words([{ pc: 1, name: 'abort' }], false, 'assert failed: block_next tlsf/tlsf_block_functions.h:94 (x)').length, 18);
+  assert.equal(words([{ pc: 1, name: 'app' }, { pc: 2, name: 'multi_heap_walk' }], false).length, 0, 'code of the app that looks at the heap');
+  assert.equal(words([{ pc: 1, name: 'abort' }, { pc: 2, name: 'heap_caps_malloc' }], false).length, 0, 'no memory left');
+  stack.bytes.writeUInt32LE(0x42000110, 12);
+  assert.equal(words([{ pc: 1, name: 'ets_delay_us' }], true).length, 0, 'other code in the ROM, with an old address on the stack');
 });
 
 test('a wrong size that is still possible hides where the damage began', () => {

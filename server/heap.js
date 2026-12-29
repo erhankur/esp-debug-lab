@@ -27,7 +27,7 @@ function guardOf(bytes) {
 // Heap poisoning is on for all blocks or for none. In an app without it a block can have the same value by chance.
 function checkGuards(blocks) {
   const guarded = blocks.filter((one) => one.guard);
-  if (2 * guarded.length <= blocks.filter((one) => !one.free).length) for (const block of guarded) delete block.guard;
+  if (2 * guarded.filter((one) => !one.guard.front).length <= blocks.filter((one) => !one.free).length) for (const block of guarded) delete block.guard;
 }
 
 // The heaps with their blocks, or null if the app has not made them yet. `layout` has the places of
@@ -248,13 +248,15 @@ function earlier({ kind, at }, heaps) {
 }
 
 // The same places in what `savedHeap` found. A block that is used up to its end comes first.
-function savedPlaces({ broken, at, before }) {
+function savedPlaces({ broken, at, before, again }) {
   if (broken === 'guard') return [{ kind: 'guard', at }];
-  if (broken === 'twice') return [{ kind: 'twice', at }];
-  const link = { kind: 'link', at: at + overhead, text: null, block: { address: at + overhead, size: null, free: true, owner: null, name: null } };
-  if (broken === 'freed') return [link];
+  const twice = { kind: 'twice', at };
+  if (broken === 'twice') return [twice];
+  // A free block begins with the addresses of two others.
+  const links = [0, 4].map((place) => ({ kind: 'link', at: at + overhead + place, text: null, block: { address: at + overhead, size: null, free: true, owner: null, name: null } }));
+  if (broken === 'freed') return links;
   const ends = before.filter((one) => one.used).map((one) => one.address + one.size);
-  return broken ? [...[...new Set([...ends, at])].map((one) => ({ kind: 'size', at: one })), ...(broken === 'stopped' ? [link] : [])] : [];
+  return broken ? [...[...new Set([...ends, at])].map((one) => ({ kind: 'size', at: one })), ...(broken === 'stopped' ? [...links, ...(again ? [twice] : [])] : [])] : [];
 }
 
 // The block that the app wanted to free although it was free, or null. Its address is still on the
@@ -284,17 +286,22 @@ function spoils(at, before, after) {
   return blocks(before).some((one) => own(one) || (one.guard?.good && bad.has(one.address)));
 }
 
-// The words that a task had in its registers and at the top of its stack if it crashed in the allocator, or
-// else none. No file has the names of the ROM of a newer chip, so the calls that led there count too.
-function allocatorWords({ registers, frames }, pieces, symbols, inRom) {
-  const own = /^(tlsf|multi_heap|heap_caps)_/;
+// The words that a task had in its registers and at the top of its stack if it crashed in malloc or free, or
+// else none. An assert names its file. No file has the names of the ROM of a newer chip, so for an exception
+// there the function counts that called the ROM.
+function allocatorWords({ registers, frames }, pieces, symbols, text, inRom) {
   const sp = registers.find((one) => one.name.toLowerCase() === 'sp')?.value;
   const piece = pieces.find(({ address, bytes }) => sp % 4 === 0 && sp >= address && sp < address + bytes.length);
   const stack = [];
   for (let at = sp; piece && at + 4 <= piece.address + piece.bytes.length && at < sp + 512; at += 4) stack.push(piece.bytes.readUInt32LE(at - piece.address));
-  const led = () => symbols.some(({ name, address, size }) => own.test(name) && stack.some((one) => one > address && one <= address + size));
-  if (!frames.some((one) => own.test(one.name)) && !(frames.some(({ pc }) => inRom(pc)) && led())) return [];
-  return [...registers.map((one) => one.value), ...stack];
+  const caller = () => {
+    // A function keeps its return address in the last word of its frame.
+    const names = stack.filter((_, index) => index % 4 === 3).map((one) => symbols.find(({ address, size, object }) => !object && one > address && one <= address + size)?.name);
+    return names.find(Boolean) ?? '';
+  };
+  const inside = /assert failed: \S+ \S*(tlsf|multi_heap)/.test(text) || (!frames.some((one) => /_walk/.test(one.name))
+    && (frames.some((one) => /^(tlsf|multi_heap)_/.test(one.name)) || (inRom(frames[0]?.pc) && /^(multi_heap|heap_caps|aligned_or_unaligned)_(?!walk)/.test(caller()))));
+  return inside ? [...registers.map((one) => one.value), ...stack] : [];
 }
 
 // What a core dump file says about the heaps, or null if it does not have them. It has the data of the blocks
@@ -333,10 +340,11 @@ function savedHeap(pieces, symbols, tasks, layout, { words = [], twice = false }
   const behind = ({ blocks }) => blocks.at(-1).address + blocks.at(-1).size;
   // What was allocated at the place where a heap ends in the file. Its size is not known, so it gets the smallest one.
   const nexts = full.map((heap) => ({ address: behind(heap) + overhead, size: 12, free: false }));
-  const stopped = words.map((place) => {
+  const places = [...new Set(words)].flatMap((place) => {
     const heap = full.find(({ blocks }) => blocks.some((one, index) => one.address + one.size - overhead === place && blocks[index + 1]?.address !== place + 2 * overhead));
-    return heap && { heap, at: place + overhead };
-  }).find(Boolean);
+    return heap ? [{ heap, at: place + overhead }] : [];
+  });
+  const stopped = places.length === 1 ? places[0] : null; // With more of them it is not known which one is bad.
   if (stopped && stopped.at !== behind(stopped.heap)) nexts.push({ address: stopped.at + overhead, size: 12, free: false });
   findOwners({ ram, address: from }, [...full, { blocks: nexts }], symbols, tasks);
 
@@ -345,7 +353,8 @@ function savedHeap(pieces, symbols, tasks, layout, { words = [], twice = false }
     const text = /^[\x20-\x7e]{4,}/.exec(bytes.toString('latin1', 0, 200))?.[0] ?? null;
     const last = bytes.readUInt32LE(bytes.length - 4);
     // The allocator leaves the place of the block there when it was free before.
-    const used = block.guard ? !block.guard.good : last !== 0 && last !== block.address - 8;
+    // A stack is used from its end, and a TCB is always full.
+    const used = block.guard ? !block.guard.good : !['stack', 'task'].includes(block.owner?.kind) && last !== 0 && last !== block.address - 8;
     return { address: block.address, size: block.size, owner: block.owner?.name ?? null, global: block.owner?.kind === 'global', variable: block.owner?.variable ?? null, used, text };
   };
   const spoiled = full.flatMap((heap) => heap.blocks).find((one) => one.guard?.good === false);
@@ -370,7 +379,7 @@ function savedHeap(pieces, symbols, tasks, layout, { words = [], twice = false }
     const broken = twice && !(last && before.some((one) => one.used)) ? 'twice' : last ? 'stopped' : 'freed';
     // The crashed task has the address on its stack anyway, so only a variable says more.
     const { owner } = nexts.find((one) => one.address === at + overhead);
-    return { broken, at, before, next: owner?.kind === 'global' ? owner.name : null, lost: [] };
+    return { broken, at, before, next: owner?.kind === 'global' ? owner.name : null, lost: [], ...(twice && broken === 'stopped' && { again: true }) };
   }
   return proved ?? found.find((one) => one.broken) ?? { broken: null, at: null, before: [], next: null, lost: [] };
 }
