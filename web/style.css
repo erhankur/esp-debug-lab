@@ -929,6 +929,11 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 #crash-tasks label { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0; }
 #crash-tasks .register :disabled { opacity: 1; }
 #crash-tasks select { min-height: 30px; padding-block: 0; font-size: 14px; }
+#crash-tasks h4 { margin: 10px 0 4px; }
+#crash-tasks .places details { margin-top: 10px; }
+#crash-tasks .places summary { margin-bottom: 4px; font-size: 14px; }
+#crash-tasks .note { margin: 8px 0 0; font-weight: 600; }
+#crash-tasks .note:empty { display: none; }
 .calls { display: flex; flex-wrap: wrap; gap: 4px; }
 .calls button { min-height: 28px; padding: 0 9px; font: 12.5px var(--mono); }
 .calls button[aria-pressed=true] { background: var(--tint); border-color: var(--pen); color: var(--pen); }

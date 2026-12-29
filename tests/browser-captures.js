@@ -296,7 +296,7 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
       return path.join(place, name);
     };
     const app = file('app.elf', makeElf('app_main', 0x40800dbc, Array(4).fill([0x01, 0xa0]).flat()));
-    const dump = file('field.elf', ramCore({ chip: 'esp32c5', ram: Buffer.alloc(64), address: 0x40803100 }));
+    const dump = file('field.elf', Buffer.concat([ramCore({ chip: 'esp32c5', ram: Buffer.alloc(64), address: 0x40803100 }), Buffer.from('ESP_RISCV_TRACE')]));
     await open(app, 'capture');
     assert.match(await text('problem'), /open a core dump first/);
     await open(dump, 'capture');
@@ -307,10 +307,14 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
     await open(app, 'file');
     assert.deepEqual([await text('problem'), await text('name')], ['', 'ESP32-C5']);
     const seen = async () => {
-      assert.match(await text('crash-found'), /The app crashed\..*From the core dump file, by esp-coredump/s);
+      assert.match(await text('crash-found'), /The app crashed\..*From the core dump file.*, by esp-coredump/s);
       assert.deepEqual(await run('[...document.querySelectorAll("#crash-tasks option")].map((one) => one.textContent)'), ['<b>main</b>, crashed', 'IDLE']);
       assert.match(await run('document.querySelector("#crash-tasks .now").textContent'), /40800dbe/);
       assert.match(await run('document.querySelector("#crash-tasks .registers").textContent'), /pc0x40800dbe/);
+      // What the hardware trace shows leads to the exact instruction.
+      assert.match(await run('document.querySelector("#crash-tasks .places").textContent'), /Where the bad value came fromapp_main\(\).*newest firstapp_main\(\) called 0x40000010/);
+      await click('#crash-tasks [data-frame="2"]');
+      assert.equal(await run('document.querySelector("#crash-tasks .note").textContent'), 'This instruction gave ra the value 0x00000004, read from 0x40801000.');
       await click('#crash-tasks [data-frame="1"]');
       assert.match(await run('document.querySelector("#crash-tasks .listing").textContent'), /has no code at 0x00000004/);
       await run('{ const tasks = document.querySelector("#crash-tasks select"); tasks.value = 1; tasks.dispatchEvent(new Event("change")); }');

@@ -179,9 +179,10 @@ const SessionFile = {};
   function checkCode(one) {
     need(isObject(one));
     const line = { file: maybe(isText), line: maybe(isCount) };
+    const areFrames = (all) => Array.isArray(all) && all.every((each) => isObject(each) && has(each, { pc: isCount, name: maybe(isText), code: maybe(isCount), at: maybe(isCount), label: maybe(isText), note: maybe(isText), ...line }));
     list(one.tasks, (it) => isObject(it) && isText(it.name) && isBool(it.crashed)
       && Array.isArray(it.registers) && it.registers.every((each) => isObject(each) && has(each, { name: isText, value: upTo(0xffffffff) }))
-      && Array.isArray(it.frames) && it.frames.every((each) => isObject(each) && has(each, { pc: isCount, name: maybe(isText), code: maybe(isCount), at: maybe(isCount), ...line })));
+      && areFrames(it.frames) && maybe((trail) => isObject(trail) && [trail.origin, trail.stack, trail.last].every(areFrames))(it.trail));
     list(one.functions, (it) => isObject(it) && isText(it.name) && isCount(it.address)
       && Array.isArray(it.code) && it.code.length > 0 && it.code.every((each) => isObject(each) && has(each, { address: isCount, word: isText, text: isText, ...line }))
       && Array.isArray(it.sources) && it.sources.every((each) => isObject(each) && has(each, { file: isText, name: isText, text: maybe(isText), problem: maybe(isText) })));

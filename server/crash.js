@@ -290,6 +290,26 @@ async function ask({ folder, core, more = '' }, options) {
   }
 }
 
+// What the hardware trace shows of a crash, as places in the code. `origin` has the instructions that gave
+// the bad value, `stack` the callers, and `last` the last calls and returns, the newest first.
+function trailOf({ origin = [], stack = [], history = [] }) {
+  const place = (site, more) => ({ ...frameOf(site), ...more });
+  const isPlace = ({ site }) => /^0x[0-9a-f]+$/.test(site?.pc);
+  const nameOf = (one) => (one?.function ? `${one.function}()` : one?.pc);
+  const value = (one) => (one.value ? `the value ${one.value}` : 'its value');
+  return {
+    origin: origin.filter((one) => one.kind !== 'unknown').flatMap((one) => [
+      { site: one.site, note: `This instruction gave ${one.register} ${value(one)}${one.address ? `, read from ${one.symbol ? `${one.symbol} at ` : ''}${one.address}` : ''}.` },
+      { site: one.store, note: `This instruction wrote ${value(one)} to ${one.address}, where it was read later.` },
+    ]).filter(isPlace).map(({ site, note }) => place(site, { note })),
+    stack: stack.filter(isPlace).map(({ site }) => place(site)),
+    last: history.filter((one) => isPlace(one) && one.dest && ['call', 'return'].includes(one.kind)).slice(-12).reverse()
+      .map(({ kind, site, dest, detail }) => place(site, { label: `${nameOf(site)} ${kind === 'call' ? 'called' : 'returned to'} ${nameOf(dest)}`, ...(detail && { note: `The ${detail}.` }) })),
+  };
+}
+
+const frameOf = ({ pc, function: name, file, line }) => ({ pc: Number(pc), name: name ?? null, file: file ?? null, line: line ?? null });
+
 // Whether the report used the hardware trace, all calls of the crashed task, the innermost first, and the
 // registers and the calls of each task.
 function readReport(file, core) {
@@ -298,13 +318,15 @@ function readReport(file, core) {
     const saved = savedRegisters(core);
     const { trace, tasks } = JSON.parse(fs.readFileSync(file, 'utf8'));
     const frames = tasks?.find((one) => one.crashed)?.frames ?? [];
+    const traced = trace?.status === 'decoded' ? trace.cores.find((one) => one.crashed && one.anchor === 'match') : null;
     return {
-      trace: trace?.status === 'decoded' && trace.cores.some((one) => one.crashed && one.anchor === 'match') ? 'used' : null,
+      trace: traced ? 'used' : null,
       calls: frames.map((one) => `${one.function ?? one.pc}()${one.file ? ` at ${one.file}:${one.line}` : ''}`),
       tasks: (tasks ?? []).map((one) => ({
         name: String(one.name), crashed: Boolean(one.crashed),
         registers: one.crashed ? Object.entries(one.registers ?? {}).flatMap(([name, value]) => (/^0x[0-9a-f]+$/.test(value) ? [{ name, value: Number(value) }] : [])) : one.stack?.status === 'damaged' ? [] : saved.get(Number(one.tcb)) ?? [],
-        frames: (one.frames ?? []).filter(({ pc }) => /^0x[0-9a-f]+$/.test(pc)).map(({ pc, function: name, file, line }) => ({ pc: Number(pc), name: name ?? null, file: file ?? null, line: line ?? null })),
+        frames: (one.frames ?? []).filter(({ pc }) => /^0x[0-9a-f]+$/.test(pc)).map(frameOf),
+        ...(one.crashed && traced && { trail: trailOf(traced) }),
       })),
     };
   } catch {

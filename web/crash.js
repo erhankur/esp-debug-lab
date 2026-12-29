@@ -107,21 +107,36 @@ const Crash = {};
   };
   Crash.sources = Object.keys(sources);
 
-  // The tasks of a crash with their calls, and the code and the registers of the chosen one.
+  // The tasks of a crash with their calls, and the code and the registers of the chosen one. The crashed
+  // task also has what the hardware trace shows.
+  const lastCalls = 'Last calls before the crash, the newest first';
   Crash.look = (box, { tasks = [], functions = [] }) => {
     const { escape } = DebugWords;
     box.hidden = !tasks.length;
     box.innerHTML = '';
     if (!tasks.length) return;
-    let task = tasks.find((one) => one.crashed) ?? tasks[0];
-    let frame = 0;
     const isKnown = (one) => Number.isInteger(one);
-    box.innerHTML = `<details class="reason minor" open><summary>Code and registers of each task</summary><label>Task <select>${tasks.map((one, index) => `<option value="${index}"${one === task ? ' selected' : ''}>${escape(one.name)}${one.crashed ? ', crashed' : ''}</option>`).join('')}</select></label><div class="calls"></div><div class="listing" tabindex="0" role="region" aria-label="The code of the chosen call"></div><h4>Registers</h4><div class="registers"></div></details>`;
+    // Without code at the crash the callers in the core dump are a guess, and those in the trace are not.
+    const placesOf = ({ frames, trail }) => [
+      trail?.stack.length && !isKnown(frames[0]?.code) ? ['Calls of the task, from the hardware trace', [{ ...frames[0], name: null }, ...trail.stack]] : ['Calls of the task', frames],
+      ['Where the bad value came from', trail?.origin ?? []], [lastCalls, trail?.last ?? []]].filter(([, all]) => all.length);
+    // A crash at an address without code starts where the bad address came from.
+    const firstOf = (one) => {
+      const all = placesOf(one).flatMap(([, places]) => places);
+      return isKnown(all[0]?.code) ? 0 : Math.max(0, all.indexOf([...one.trail?.origin ?? [], ...all].find((place) => isKnown(place.at))));
+    };
+    let task = tasks.find((one) => one.crashed) ?? tasks[0];
+    let chosen = firstOf(task);
+    box.innerHTML = `<details class="reason minor" open><summary>Code and registers of each task</summary><label>Task <select>${tasks.map((one, index) => `<option value="${index}"${one === task ? ' selected' : ''}>${escape(one.name)}${one.crashed ? ', crashed' : ''}</option>`).join('')}</select></label><div class="places"></div><p class="note"></p><div class="listing" tabindex="0" role="region" aria-label="The code of the chosen call"></div><h4>Registers</h4><div class="registers"></div></details>`;
     const part = (name) => box.querySelector(name);
     function draw() {
-      const call = task.frames[frame];
+      const groups = placesOf(task);
+      const call = groups.flatMap(([, places]) => places)[chosen];
       const code = functions.find((one) => one.address === call?.code);
-      part('.calls').innerHTML = task.frames.map((one, index) => `<button data-frame="${index}" aria-pressed="${index === frame}">${one.name ? `${escape(one.name)}()` : hex(one.pc)}${one.file ? ` <small>${escape(one.file.split('/').at(-1))}:${one.line}</small>` : ''}</button>`).join('');
+      let index = 0;
+      const open = part('.places details')?.open;
+      part('.places').innerHTML = groups.map(([title, places]) => `${title === lastCalls ? `<details${open ? ' open' : ''}><summary>${title}</summary>` : groups.length > 1 ? `<h4>${title}</h4>` : ''}<div class="calls">${places.map((one) => `<button data-frame="${index}" aria-pressed="${index++ === chosen}">${escape(one.label ?? (one.name ? `${one.name}()` : hex(one.pc)))}${one.file ? ` <small>${escape(one.file.split('/').at(-1))}:${one.line}</small>` : ''}</button>`).join('')}</div>${title === lastCalls ? '</details>' : ''}`).join('');
+      part('.note').textContent = call?.note ?? '';
       part('.listing').innerHTML = code && isKnown(call.at) ? DebugHart.code(code, call.at) : `<p>${isKnown(call?.code) ? 'This code is not shown, because the function is too long or the tasks have too many of them.' : call ? `The ELF file has no code at ${hex(call.pc)}. It can be in the ROM of the chip, or the app jumped to a wrong address.` : 'The calls of this task are not known.'}</p>`;
       DebugHart.centre(part('.listing'));
       part('.registers').innerHTML = task.registers.length ? DebugHart.registers(task.registers, () => ({ title: 'When the task stopped' })) : '<p>The core dump does not have them.</p>';
@@ -129,15 +144,15 @@ const Crash = {};
     }
     part('select').addEventListener('change', ({ target }) => {
       task = tasks[target.value];
-      frame = 0;
+      chosen = firstOf(task);
       draw();
     });
-    part('.calls').addEventListener('click', ({ target }) => {
-      const chosen = target.closest('[data-frame]');
-      if (!chosen) return;
-      frame = Number(chosen.dataset.frame);
+    part('.places').addEventListener('click', ({ target }) => {
+      const button = target.closest('[data-frame]');
+      if (!button) return;
+      chosen = Number(button.dataset.frame);
       draw();
-      part(`[data-frame="${frame}"]`).focus();
+      part(`[data-frame="${chosen}"]`).focus();
     });
     draw();
   };

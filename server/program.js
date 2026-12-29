@@ -140,13 +140,13 @@ async function readFunction(elf, symbols, address) {
 
 // The code of all these calls, as functions with only the source lines that they need. Each call gets the
 // address of its function as `code`, and `at` for the instruction. The callers have a return address, so
-// they stand one instruction before it. A call without `at` has code that is too much for the page.
+// they stand one instruction before it. What comes from the hardware trace has the exact place. A call without `at` has code that is too much for the page.
 async function readCalls(elf, symbols, tasks) {
   const most = 60; // Functions. A crash with more has the same ones of FreeRTOS again and again.
   const wanted = new Map();
-  for (const { frames } of tasks) {
-    for (const [index, frame] of frames.entries()) {
-      const near = frame.pc - (index ? 1 : 0);
+  for (const { frames, trail = {} } of tasks) {
+    const calls = frames.map((frame, index) => ({ frame, near: frame.pc - (index ? 1 : 0) }));
+    for (const { frame, near } of [...calls, ...Object.values(trail).flat().map((one) => ({ frame: one, near: one.pc }))]) {
       const symbol = symbols.findLast((one) => one.address <= near && near < one.address + one.size);
       if (!symbol) continue;
       frame.code = symbol.address;

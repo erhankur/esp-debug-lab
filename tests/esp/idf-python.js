@@ -24,7 +24,10 @@ if (options[0].endsWith('tasks.py')) {
   }
   console.error('NOTE: this is for nobody');
   const tasks = [{ name: '<b>main</b>', crashed: true, registers: { pc: '0x40800dbe', mcause: 'not_available' }, frames: [{ pc: '0x40800dbe', function: 'app_main', file: 'main/main.c', line: 3 }, { pc: '0x00000004' }] }, { name: 'IDLE', tcb: '0x40803100', crashed: false, registers: {}, frames: [] }];
-  const report = { tasks, trace: core.includes('ESP_RISCV_TRACE') ? { status: 'decoded', cores: [{ crashed: true, anchor: 'match' }] } : null };
+  const site = (pc) => ({ pc, function: 'app_main', file: 'main/main.c', line: 3 });
+  const history = [{ kind: 'call', site: site('0x40800dbc'), dest: { pc: '0x40000010' } }, { kind: 'fault', site: { pc: '0x00000004' }, dest: site('0x40800dbc') }];
+  const origin = [{ register: 'ra', kind: 'loaded', value: '0x00000004', address: '0x40801000', site: site('0x40800dbe') }, { register: 'sp', kind: 'unknown', site: site('0x40800dbc') }];
+  const report = { tasks, trace: core.includes('ESP_RISCV_TRACE') ? { status: 'decoded', cores: [{ crashed: true, anchor: 'match', history, origin }] } : null };
   fs.writeFileSync(options[options.indexOf('--json') + 1], JSON.stringify(report));
   if (options.includes('-s')) fs.writeFileSync(options[options.indexOf('-s') + 1], `ELF of ${core}`);
   // The pc is the first register of the first note.
