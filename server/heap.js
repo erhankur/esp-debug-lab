@@ -14,7 +14,10 @@ const hex = (value) => `0x${value.toString(16).padStart(8, '0')}`;
 function guardOf(bytes) {
   if (bytes.readUInt32LE(0) !== head) return undefined;
   const asked = bytes.readUInt32LE(4);
-  return { asked, good: asked <= bytes.length - 12 && bytes.readUInt32LE(8 + asked) === tail };
+  if (asked > bytes.length - 12) return { asked, good: false };
+  // The guard follows the bytes that were asked for, so it can lie in two words.
+  const bad = [0, 1, 2, 3].find((one) => bytes[8 + asked + one] !== (tail >>> 8 * one & 0xff));
+  return { asked, good: bad === undefined, ...(bad && { bad }) };
 }
 
 // Heap poisoning is on for all blocks or for none. In an app without it a block can have the same value by chance.
@@ -209,7 +212,7 @@ function pathOf(block, blocks) {
 }
 
 // Which guard of a block was overwritten, and where. If its size is wrong too, it is the one in front.
-const guardPlace = ({ address, size, guard }) => (guard.asked <= size - 12 ? { kind: 'guard', at: (address + 8 + guard.asked) & ~3 } : { kind: 'head', at: address + 4 });
+const guardPlace = ({ address, size, guard }) => (guard.asked <= size - 12 ? { kind: 'guard', at: (address + 8 + guard.asked + (guard.bad ?? 0)) & ~3 } : { kind: 'head', at: address + 4 });
 
 // The first damage in the heaps, or null. `at` is the damaged word and `kind` says what it is, the guard
 // or the size behind `block`, the head that heap poisoning puts before it, or the link of the freed `block`.

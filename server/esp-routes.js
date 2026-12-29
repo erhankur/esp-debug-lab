@@ -552,9 +552,10 @@ function createEsp(place) {
 
     // The code that did the damage that was found last. The page asks until there is an answer. `start`
     // runs the app again from its start, and `stop` ends the search. `saved` names the core dump file whose
-    // damage is wanted, and `of` says what was damaged, the 'heap', a 'task' or a 'return' address. In the heap a write is the damage if it was not made by the allocator and went into what belongs
-    // to the allocator at that time.
-    writer: ({ id, start, stop, saved: wanted, of }) => search(id, start, async (found) => {
+    // damage is wanted. `of` says what was damaged, the 'heap', a 'task' with its TCB, or a 'return' address.
+    // In the heap a write is the damage if it was not made by the allocator and went into what belongs to the
+    // allocator at that time.
+    writer: ({ id, start, stop, saved: wanted, of, task }) => search(id, start, async (found) => {
       stayAwake();
       if (stop) {
         await disarm(found);
@@ -566,13 +567,13 @@ function createEsp(place) {
         found.places = saved.places;
       }
       const { elf, folder, symbols, target: chip } = found;
-      const hunt = start ? { places: (['heap', 'task', 'return'].includes(of) && found.places?.[of]) || [], of, frees: [], more: null } : found.search?.hunt;
+      const hunt = start ? { places: ((['heap', 'task', 'return'].includes(of) && found.places?.[of]) || []).filter((one) => of !== 'task' || one.task === task), of, frees: [], more: null } : found.search?.hunt;
       if (!hunt) throw refuse('The search has ended. Start it again.');
       const [damage, ...others] = hunt.places;
       if (!damage) throw refuse('Explain the crash first. It says which memory was damaged.');
-      const { at, kind, control, owner, value: wrong } = damage;
+      const { at, kind, control, owner, least, highest, value: wrong } = damage;
       // FreeRTOS keeps the stack pointer of each task at such an address.
-      const sound = (value) => (owner ? value === owner : value % 16 === 0 && EspMap.at(chip, value) === 'RAM');
+      const sound = (value) => (owner ? value === owner : value % 16 === 0 && value >= least && value <= highest);
       // The bootloader has other things at the place of a TCB or a stack.
       const begin = async () => {
         const [{ at: place, kind: what }] = hunt.places;
@@ -582,7 +583,8 @@ function createEsp(place) {
       if (start) {
         const fits = await compare(found);
         if (fits === false) throw refuse('Another build is on the chip. Flash the one of this ELF file, then search again.');
-        if (!fits) throw refuse('Nobody can say yet whether this ELF file is that of the app on the chip. Let the app run for a moment, then search again.');
+        // The code alone can be the same in another build.
+        if (!fits || (wanted && found.hash && fits !== true)) throw refuse('Nobody can say yet whether this ELF file is that of the app on the chip. Let the app run for a moment, then search again.');
         await romOf(found);
         await begin();
       }
@@ -591,7 +593,10 @@ function createEsp(place) {
       const { writes, stopped, hit } = await apart(found, () => follow(found, at, async ({ pc, was, now }, word) => {
         if (was === now) return false;
         if (kind === 'task') return sound(was) && !sound(now) && !allocates(found, pc);
-        if (kind === 'return') return now === wrong;
+        if (kind === 'return') {
+          if (now !== wrong) hunt.frees = [];
+          return now === wrong;
+        }
         if (kind === 'list') return allocates(found, pc) && !await linked(now, control, word);
         if (twice) return now & 1 && !(was & 1);
         // Links are only there while the block is free, and the size in front of them says that.
@@ -621,7 +626,7 @@ function createEsp(place) {
           const more = await read(memory);
           const by = inApp(found, memory, more) && await callsAt(found, hit, memory, more);
           // FreeRTOS clears a TCB before it makes a new task there.
-          if (by && !by.calls.some((one) => /\/freertos\/.*\/tasks\.c:/.test(one))) return finish({ ...by, of: hunt.of });
+          if (by && !by.calls.some((one) => /\/freertos\/.*\/tasks\.c:/.test(one))) return finish({ ...by, of: hunt.of, tcb: damage.task });
         } else {
           // Once the app runs, the layout of its heaps stays the same.
           const more = hunt.more ?? await read(memory);

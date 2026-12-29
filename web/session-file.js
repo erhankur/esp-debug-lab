@@ -269,7 +269,7 @@ const SessionFile = {};
     list(heard, (one) => isObject(one) && Number.isFinite(one.t) && isText(one.text));
     const uart = heard.map(({ t, text }) => ({ t, text }));
     const [said = null] = known.crash.map(([, text]) => parse(text));
-    need(said === null || (isObject(said) && (said.from === 'heap' ? isDamage(said.damage) : said.from === 'halt' ? isText(said.tool) : sources.includes(said.from) && isText(said.tool) && isText(said.text)) && has(said, { damage: maybe(isDamage), heap: maybe(isSaved), waits: maybe(isWaits), spoiled: maybe(isSpoiled), smashed: maybe((one) => isObject(one) && has(one, { task: isText, at: isCount, value: isCount })), stacks: maybe(isStacks), by: maybe(isWriter), info: maybe(isText), left: maybe(isCount), trace: maybe((value) => ['used', 'unused', 'open', 'none'].includes(value)) })));
+    need(said === null || (isObject(said) && (said.from === 'heap' ? isDamage(said.damage) : said.from === 'halt' ? isText(said.tool) : sources.includes(said.from) && isText(said.tool) && isText(said.text)) && has(said, { damage: maybe(isDamage), heap: maybe(isSaved), waits: maybe(isWaits), spoiled: maybe(isSpoiled), smashed: maybe((one) => isObject(one) && has(one, { task: isText, at: isCount, value: isCount })), stacks: maybe(isStacks), by: maybe((one) => [one].flat().every(isWriter)), info: maybe(isText), left: maybe(isCount), trace: maybe((value) => ['used', 'unused', 'open', 'none'].includes(value)) })));
     const only = (kind) => {
       need(known[kind].length < 2);
       return known[kind][0]?.[1];

@@ -108,7 +108,7 @@ const Crash = {};
   };
 
   // The way to the writer. `live` is 'board' if no chip is connected yet.
-  const search = (live, of) => `<p><button data-writer="${of}">${live === 'board' ? 'Connect a board and find the code that wrote it' : 'Find the code that wrote it'}</button></p><small>${live === 'board' ? 'This needs a board with the same build. It' : 'This'} resets the chip and runs the app again, and works if the app does the same again at the same address.</small>`;
+  const search = (live, of, at = 0) => `<p><button data-writer="${of}" data-at="${at}">${live === 'board' ? 'Connect a board and find the code that wrote it' : 'Find the code that wrote it'}</button></p><small>${live === 'board' ? 'This needs a board with the same build. It' : 'This'} resets the chip and runs the app again, and works if the app does the same again at the same address.</small>`;
 
   // What a core dump file says about the heap. It has no writer, so it names the blocks to look at first.
   // A board with the same build can find the writer.
@@ -134,13 +134,14 @@ const Crash = {};
   };
 
   // A task whose TCB was overwritten. Without the writer it names what lies before the TCB.
-  const spoiled = (by, live) => ({ task, at, top, stack, end, text, ahead, before }) => {
+  const spoiled = (byOf, live) => ({ task, at, top, stack, end, text, ahead, before }) => {
     const { escape } = DebugWords;
+    const by = byOf('task', at);
     const outside = top < stack || top > end;
     return `<details class="reason" open><summary>The TCB of the task ${escape(task)} is damaged, so the crash may come from other code than the one that crashed.</summary>${written(by)}<p>${outside ? `Its saved stack pointer is ${hex(top)}, but its stack is from ${hex(stack)} to ${hex(end)}.` : 'Its links in the lists of FreeRTOS do not lead back to it.'}</p>`
       + (text ? `<p>The TCB begins at ${hex(at)}. The text <code>${escape(text)}</code> lies over it${ahead ? ` and begins ${ahead} ${ahead === 1 ? 'byte' : 'bytes'} before it` : ''}.</p>` : '')
       + (before ? `<p><mark>Look here first</mark> <code>${escape(before.name)}</code> ${before.inside ? 'has this TCB in it' : 'lies just before the TCB'}.</p>` : '')
-      + (by ? '' : `<small>This is a hint and no proof, because nobody recorded who wrote.</small>${live ? search(live, 'task') : ''}`) + '</details>';
+      + (by ? '' : `<small>This is a hint and no proof, because nobody recorded who wrote.</small>${live ? search(live, 'task', at) : ''}`) + '</details>';
   };
 
   // A function that returned to a wrong address, since its return address on the stack was overwritten.
@@ -191,7 +192,7 @@ const Crash = {};
     if (!report) return '';
     const { escape } = DebugWords;
     const { from, tool, text, info, core, trace, left, damage, by: writer } = report;
-    const byOf = (what) => (writer && (writer.of ?? 'heap') === what ? writer : null);
+    const byOf = (what, tcb) => [writer ?? []].flat().find((one) => (one.of ?? 'heap') === what && one.tcb === tcb) ?? null;
     const by = byOf('heap');
     if (from === 'heap') return damaged(damage, by, live, true);
     const missing = left === null ? 'Tasks can be missing, because the lists of FreeRTOS could not be read.' : left ? `${left} ${left === 1 ? 'task is' : 'tasks are'} missing, because ${from === 'halt' ? '' : 'the crash broke the lists of FreeRTOS or '}the stack is not in the internal RAM.` : '';
@@ -200,7 +201,7 @@ const Crash = {};
     const hint = trace === 'used' || trace === 'unused' ? '' : trace === 'open' ? 'The app was recording a hardware trace, but nobody knows where it ends. ESP-IDF finishes it for a debugger if the app is built with CONFIG_ESP_RISCV_TRACE_OPENOCD and CONFIG_ESP_DEBUG_OCDAWARE.' : from === 'chip' && !traces ? '' : more;
     const blind = ['file', 'dump'].includes(from) && !report.heap && !report.waits && /^Crash: Task watchdog/m.test(text) ? 'This core dump cannot show tasks that wait for each other. ESP-IDF saves what it needs with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.' : '';
     const title = /^Crash: (.+)$/m.exec(text)?.[1] ?? text.split('\n')[0];
-    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved({ ...report, by }, live) : ''}${(report.spoiled ?? []).map(spoiled(byOf('task'), live)).join('')}${report.smashed ? smashed(report.smashed, byOf('return'), live) : ''}${(report.waits ?? []).map(waiting).join('')}${stacks(report)}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>${from === 'panic' ? 'Registers and stack, as the chip printed them' : 'Core dump, with registers and tasks'}</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
+    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved({ ...report, by }, live) : ''}${(report.spoiled ?? []).map(spoiled(byOf, live)).join('')}${report.smashed ? smashed(report.smashed, byOf('return'), live) : ''}${(report.waits ?? []).map(waiting).join('')}${stacks(report)}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>${from === 'panic' ? 'Registers and stack, as the chip printed them' : 'Core dump, with registers and tasks'}</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
   };
   Crash.sources = Object.keys(sources);
 

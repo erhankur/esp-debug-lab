@@ -45,8 +45,8 @@ function damagedTasks(tasks, pieces, symbols, known) {
 }
 
 // The word of each damaged TCB to watch. It is the saved stack pointer, or else a link that has to lead back
-// to the TCB, which is its `owner`.
-const taskPlaces = (spoiled) => spoiled.map(({ at, top, stack, end, lost }) => (lost.length && top >= stack && top <= end ? { kind: 'task', at: lost[0], owner: at } : { kind: 'task', at, owner: null }));
+// to the TCB, which is its `owner`. A good stack pointer lies in the stack, or a bit below a stack that is too full.
+const taskPlaces = (spoiled) => spoiled.map(({ at, top, stack, end, lost }) => (lost.length && top >= stack && top <= end ? { kind: 'task', task: at, at: lost[0], owner: at } : { kind: 'task', task: at, at, least: 2 * stack - end, highest: end }));
 
 // The return address that was overwritten before the crashed task returned to it, or null. The chip then
 // stands where no code is, `ra` leads there too, and the word that it came from is still below the stack pointer.

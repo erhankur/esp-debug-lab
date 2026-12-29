@@ -51,8 +51,8 @@ test('the stack of a task says how much of it was never used', () => {
 });
 
 test('the search watches the stack pointer in a TCB, or the link that does not lead back', () => {
-  assert.deepEqual(taskPlaces(find({ top: 0 })), [{ kind: 'task', at: good.task, owner: null }]);
-  assert.deepEqual(taskPlaces(find({ lost: [base + 0x30] })), [{ kind: 'task', at: base + 0x30, owner: good.task }]);
+  assert.deepEqual(taskPlaces(find({ top: 0 })), [{ kind: 'task', task: good.task, at: good.task, least: good.stack - 0x400, highest: good.end }]);
+  assert.deepEqual(taskPlaces(find({ lost: [base + 0x30] })), [{ kind: 'task', task: good.task, at: base + 0x30, owner: good.task }]);
 });
 
 test('a return address was overwritten if the task came from there to a place without code', () => {
@@ -65,8 +65,12 @@ test('a return address was overwritten if the task came from there to a place wi
   assert.equal(look(0x42000000, 0x42000001), null, 'another word is on the stack');
   assert.equal(look(0x55555554, 0x55555555, 'work'), null, 'there is code');
   const page = (by, live) => Crash.draw({ from: 'file', tool: 'x', text: 'Crash: x', smashed, spoiled: find({ top: 0 }), by }, live);
-  assert.match(page(null, 'board'), /data-writer="task">Connect a board.*return address on the stack of the task &#60;b&#62;one.*0x55555555.*data-writer="return">Connect a board/s);
+  assert.match(page(null, 'board'), /data-writer="task"[^>]*>Connect a board.*return address on the stack of the task &#60;b&#62;one.*0x55555555.*data-writer="return"[^>]*>Connect a board/s);
   const found = page({ of: 'return', calls: ['memcpy() at components/esp_libc/a.c:1', 'copy() at components/freertos/queue.c:2', 'read() at main/a.c:3'], source: null, task: 'one', core: 0 }, true);
   assert.match(found, /data-writer="task".*Written by read\(\) at main\/a\.c:3/s, 'the answer stands at its own question');
   assert.doesNotMatch(found, /data-writer="return"/);
+  const [one] = find({ top: 0 });
+  const both = Crash.draw({ from: 'file', tool: 'x', text: 'Crash: x', spoiled: [one, { ...one, at: 8, task: 'two' }], by: [{ of: 'heap', calls: [] }, { of: 'task', tcb: 8, calls: ['read() at main/a.c:3'], source: null }] }, true);
+  assert.match(both, new RegExp(`data-writer="task" data-at="${one.at}".*task two is damaged.*Written by read`, 's'), 'the writer stands at its own task');
+  assert.equal(both.match(/Written by/g).length, 1);
 });

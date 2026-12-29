@@ -56,6 +56,7 @@ test('the guards of heap poisoning show a block that was written past its end', 
   }).heaps[0].blocks[0].guard;
   assert.deepEqual(guard(41, 0xbaad5678), { asked: 41, good: true });
   assert.deepEqual(guard(41, 0xbaad5600), { asked: 41, good: false });
+  assert.deepEqual(guard(41, 0x3aad5678), { asked: 41, good: false, bad: 3 });
   assert.equal(guard(0xffffffff, 0xbaad5678).good, false, 'a size that does not fit is trusted');
 });
 
@@ -71,7 +72,9 @@ test('the damage names the block that was written past its end, and the text tha
   assert.deepEqual([damage.kind, damage.at, damage.text, damage.block.name], ['size', made.places[3] - 4, 'a name that is far too long for it', 's_list->name']);
   const good = read();
   assert.equal(damageOf(good, good.heaps), null);
-  // With heap poisoning the guard is gone first, and the headers can still be right.
+  // With heap poisoning the guard is gone first, and the headers can still be right. After 21 bytes it lies in two words.
+  const last = poisoned(({ ram, places }) => [0xabba1234, 21, 0, 0, 0, 0, 0, 0xad567800, 0x3a].forEach((value, at) => ram.writeUInt32LE(value, places[0] - base + 4 * at)));
+  assert.equal(damageOf(last, last.heaps).at, last.places[0] + 32);
   const guarded = poisoned(({ ram, places }) => [0xabba1234, 20, 0, 0, 0, 0, 0, 0xbaad0078].forEach((value, at) => ram.writeUInt32LE(value, places[0] - base + 4 * at)));
   const { at, kind, block } = damageOf(guarded, guarded.heaps);
   assert.deepEqual([at, kind, block.size], [guarded.places[0] + 28, 'guard', 20]);

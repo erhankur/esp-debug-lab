@@ -1854,13 +1854,13 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   let crashed = null;
   let hunting = false; // Whether the code that damaged the heap is still wanted.
   // The app runs again until it does the same damage. Each call to the server is one short piece of that.
-  async function findWriter(of) {
+  async function findWriter(of, task) {
     let writes = 0;
     let answer = null;
     hunting = true;
     $('crash-stop').hidden = false;
     try {
-      for (let given = { start: true, saved: crashed.search, of }; hunting && !answer?.by && !answer?.stopped; given = {}) {
+      for (let given = { start: true, saved: crashed.search, of, task }; hunting && !answer?.by && !answer?.stopped; given = {}) {
         sayCrash(`The app runs again. ${count(writes, 'write')} to that place so far.`);
         answer = await ask('writer', { id: session.id, ...given });
         writes += answer.writes;
@@ -1868,7 +1868,8 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
         if (answer.damage) drawCrash({ ...crashed, damage: answer.damage });
       }
       if (answer.by) {
-        drawCrash({ ...crashed, by: answer.by });
+        const others = [crashed.by ?? []].flat().filter((one) => one.of !== answer.by.of || one.tcb !== answer.by.tcb);
+        drawCrash({ ...crashed, by: [...others, answer.by] });
         sayCrash(`Found after ${count(writes, 'write')} to that place.`);
       } else if (answer.stopped) sayCrash('The app stopped, but this place was not damaged this time. An app that uses other addresses in each run cannot be searched this way. Heap poisoning in the settings of ESP-IDF finds the damage earlier.', true);
       else {
@@ -1887,7 +1888,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   }
   // Looks for who damaged the heap of a core dump file, on a board with the same build.
   async function searchOn(board) {
-    const [report, { app, of }] = [crashed, field];
+    const [report, { app, wanted }] = [crashed, field];
     putBack();
     try {
       await connect({ board, elf: app });
@@ -1895,13 +1896,14 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       drawCrash(report);
     }
     tab('crash');
-    return findWriter(of);
+    return findWriter(...wanted);
   }
   $('crash-stop').addEventListener('click', () => { hunting = false; });
   $('crash-found').addEventListener('click', (event) => {
-    const { writer, heap } = event.target.closest('button')?.dataset ?? {};
-    if (writer && field) field.of = writer;
-    if (writer) during(() => (field ? findBoards($('crash-boards')) : findWriter(writer)));
+    const { writer, at, heap } = event.target.closest('button')?.dataset ?? {};
+    const wanted = [writer, Number(at)];
+    if (writer && field) field.wanted = wanted;
+    if (writer) during(() => (field ? findBoards($('crash-boards')) : findWriter(...wanted)));
     if (heap) {
       tab('memory');
       viewMemory('heap');

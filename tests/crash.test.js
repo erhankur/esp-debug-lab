@@ -250,7 +250,7 @@ test('the heap of a core dump file is a hint, and a crash in the heap says when 
   const live = (more) => Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: broken, ...more }, true);
   assert.doesNotMatch(draw(broken), /data-writer/, 'a saved session has no core dump file to search with');
   assert.match(Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: broken }, 'board'), />Connect a board and find.*needs a board with the same build/s);
-  assert.match(live(), /data-writer="heap">Find the code.*This resets the chip/s);
+  assert.match(live(), /data-writer="heap"[^>]*>Find the code.*This resets the chip/s);
   assert.match(live({ by: { calls: ['copy() at main/a.c:2'], source: null, core: 0, task: 'one' } }), /^(?!.*data-writer).*Written by copy\(\) at main\/a\.c:2.*Look here first/s);
   const whole = { broken: null, at: null, before: [], next: null, lost: [] };
   assert.match(draw(whole), /freed twice/);
