@@ -389,8 +389,8 @@ test('a crash is explained from the halted chip, or else from what the app print
     // A chip that runs is not looked at.
     const { tasks, functions, ...printedDump } = await ask('crash', { id, dump });
     // Each call leads to its code, if the ELF file has it. Another value than a number is left out.
-    assert.deepEqual(tasks, [{ name: '<b>main</b>', crashed: true, registers: [{ name: 'pc', value: 0x40800dbe }], frames: [{ pc: 0x40800dbe, name: 'app_main', file: 'main/main.c', line: 3, code: 0x40800dbc, at: 0x40800dbe }, { pc: 4, name: null, file: null, line: null }] },
-      { name: 'IDLE', crashed: false, registers: [], frames: [] }]);
+    assert.deepEqual(tasks, [{ name: '<b>main</b>', task: null, crashed: true, registers: [{ name: 'pc', value: 0x40800dbe }], frames: [{ pc: 0x40800dbe, name: 'app_main', file: 'main/main.c', line: 3, code: 0x40800dbc, at: 0x40800dbe }, { pc: 4, name: null, file: null, line: null }] },
+      { name: 'IDLE', task: 0x40803100, crashed: false, registers: [], frames: [] }]);
     assert.deepEqual(functions.map((one) => [one.name, one.address, one.code.length]), [['app_main', 0x40800dbc, 8]]);
     assert.deepEqual(printedDump, { status: 200, from: 'dump', tool: 'esp-coredump', text: 'Crash: text 12\nCalled from:\n  app_main()', info: 'Tasks, <1> captured\nCore dump of 9 bytes in b64', core: Buffer.from(`ELF of ${dump}`).toString('base64'), trace: null }, 'both answers and the file come from the printed core dump');
     await ask('command', { id, command: 'halt' });

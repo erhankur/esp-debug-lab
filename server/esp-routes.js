@@ -13,6 +13,7 @@ const VariableView = require('../web/variable-view.js');
 const { VariableMonitor, choose, valueOf, variableOf, withFields } = require('./variables.js');
 const { chipOf, coreOf, ramCore, ramIn, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
 const { damageOf, findOwners, freedTwice, linked, readHeaps, savedHeap, spoils } = require('./heap.js');
+const { readWaits } = require('./waits.js');
 const { follow, leave, watch, words } = require('./writer.js');
 const { readRom } = require('./rom.js');
 const { countCalls, entered, rank, takeSuspects } = require('./hotspots.js');
@@ -201,7 +202,9 @@ function createEsp(place) {
       const stores = (await readStores(dump.elf, suspect.variable).catch(() => [])).slice(0, 6);
       if (stores.length) crashed.trail = { origin: [], stack: [], last: [], ...crashed.trail, heap: stores.map((one) => ({ ...one, note: `This code sets or uses ${suspect.owner}, which points to the block that may have been written past its end.` })) };
     }
-    return { ...report, ...(heap && { heap }), functions: await readCalls(dump.elf, symbols, report.tasks) };
+    const functions = await readCalls(dump.elf, symbols, report.tasks);
+    const waits = readWaits(tasks, ramIn(core), symbols, { ...report, functions });
+    return { ...report, ...(heap && { heap }), functions, ...(waits.length && { waits }) };
   }
 
   // The damage of the heap, or null. `twice` is the stack pointer of a crash that says that a block was
@@ -407,7 +410,8 @@ function createEsp(place) {
         const twice = /block already marked as free|multi_heap_free multi_heap_poisoning\.c:\d+ \(head != NULL\)/.test(report.text) ? halted.ram.readUInt32LE(halted.frame - halted.address + 8) : null;
         const damage = await damaged(found, memory, core, more, twice);
         found.damage = damage;
-        return { from: 'chip', ...report, ...(damage && { damage }), left, trace: report.trace ?? (trace?.open ? 'open' : trace ? 'unused' : 'none') };
+        const waits = readWaits(more.tasks ?? [], [{ address: halted.address, bytes: halted.ram }], symbols, report);
+        return { from: 'chip', ...report, ...(waits.length && { waits }), ...(damage && { damage }), left, trace: report.trace ?? (trace?.open ? 'open' : trace ? 'unused' : 'none') };
       }
       // Damage does no harm until the allocator comes there, so the app may not have crashed yet.
       if (!other && found.state?.running === false && symbols.some((one) => one.name === 'registered_heaps')) {

@@ -345,7 +345,7 @@ function readReport(file, core) {
       trace: traced ? 'used' : null,
       calls: frames.map((one) => `${one.function ?? one.pc}()${one.file ? ` at ${one.file}:${one.line}` : ''}`),
       tasks: (tasks ?? []).map((one) => ({
-        name: String(one.name), crashed: Boolean(one.crashed),
+        name: String(one.name), task: Number(one.tcb) || null, crashed: Boolean(one.crashed),
         registers: one.crashed ? Object.entries(one.registers ?? {}).flatMap(([name, value]) => (/^0x[0-9a-f]+$/.test(value) ? [{ name, value: Number(value) }] : [])) : one.stack?.status === 'damaged' ? [] : saved.get(Number(one.tcb)) ?? [],
         frames: (one.frames ?? []).filter(({ pc }) => /^0x[0-9a-f]+$/.test(pc)).map(frameOf),
         ...(one.crashed && traced && { trail: trailOf(traced) }),

@@ -110,6 +110,16 @@ const Crash = {};
     return `<details class="reason" open><summary>The heap ${broken === 'likely' ? 'may be' : 'is'} damaged, so the crash may come from other code than the one that crashed.</summary><p>${why}</p><h4>Blocks before that place, the nearest first</h4><ol>${rows}</ol>`
       + `<small>Usually one of them was written past its end. This is a hint and no proof, because a core dump does not say who wrote.${next ? ` The block behind that place belongs to ${escape(next)}. Something may also have written before its start.` : ''}</small></details>`;
   };
+
+  // Tasks that wait for each other, each with the mutex that the next one holds.
+  const waiting = ({ ends, steps }) => {
+    const { escape } = DebugWords;
+    const alone = steps.length === 1;
+    const names = steps.map(({ task }) => escape(task));
+    const rows = steps.map((one, index) => `<li>${names[index]} waits for ${one.mutex ? `<code>${escape(one.mutex)}</code>` : `the mutex at ${hex(one.at)}`}, which ${alone ? 'it holds itself' : `${names[(index + 1) % names.length]} holds`}${one.name ? `. <code>${escape(one.name)}()</code>${one.file ? ` <small>${escape(one.file.split('/').at(-1))}:${one.line}</small>` : ''}` : ''}</li>`).join('');
+    const why = [alone ? 'This also happens when an interrupt takes a mutex, since it waits in the name of the task that it stopped.' : 'They have to take the mutexes in the same order.', ends ? 'A wait has a timeout, so it may end by itself.' : ''].filter(Boolean).join(' ');
+    return `<details class="reason" open><summary>${ends ? 'This may be a deadlock' : 'Deadlock'}. ${alone ? `The task ${names[0]} waits for itself.` : `The tasks ${names.slice(0, -1).join(', ')} and ${names.at(-1)} wait for each other.`}</summary><ol>${rows}</ol><small>${why}</small></details>`;
+  };
   Crash.freedTwice = /block already marked as free|multi_heap_free multi_heap_poisoning\.c:\d+ \(head != NULL\)/;
 
   // In which task or interrupt some code ran.
@@ -123,15 +133,16 @@ const Crash = {};
     const [what, more] = sources[from];
     const hint = trace === 'used' || trace === 'unused' ? '' : trace === 'open' ? 'The app was recording a hardware trace, but nobody knows where it ends. ESP-IDF finishes it for a debugger if the app is built with CONFIG_ESP_RISCV_TRACE_OPENOCD and CONFIG_ESP_DEBUG_OCDAWARE.' : from === 'chip' && !traces ? '' : more;
     const missing = left === null ? 'Tasks can be missing, because the lists of FreeRTOS could not be read.' : left ? `${left} ${left === 1 ? 'task is' : 'tasks are'} missing, because the crash broke the lists of FreeRTOS or the stack is not in the internal RAM.` : '';
+    const blind = ['file', 'dump'].includes(from) && !report.heap && /^Crash: Task watchdog/m.test(text) ? 'This core dump cannot show tasks that wait for each other. ESP-IDF saves what it needs with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.' : '';
     const title = /^Crash: (.+)$/m.exec(text)?.[1] ?? text.split('\n')[0];
-    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved(report) : ''}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>Core dump, with registers and tasks</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
+    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved(report) : ''}${(report.waits ?? []).map(waiting).join('')}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>Core dump, with registers and tasks</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
   };
   Crash.sources = Object.keys(sources);
 
   // The tasks of a crash with their calls, and the code and the registers of the chosen one. The crashed
   // task also has what the hardware trace shows.
   const lastCalls = 'Last calls before the crash, the newest first';
-  Crash.look = (box, { tasks = [], functions = [] }) => {
+  Crash.look = (box, { tasks = [], functions = [], waits = [] }) => {
     const { escape } = DebugWords;
     box.hidden = !tasks.length;
     box.innerHTML = '';
@@ -151,8 +162,10 @@ const Crash = {};
       if (one.trail?.heap?.length) return all.indexOf(one.trail.heap[0]);
       return isKnown(all[0]?.at) ? 0 : Math.max(0, all.indexOf([...one.trail?.origin ?? [], ...all].find((place) => isKnown(place.at))));
     };
-    let task = tasks.find((one) => one.crashed) ?? tasks[0];
-    let chosen = firstOf(task);
+    // The task that crashed in a deadlock is often another one, such as IDLE.
+    const [stuck, call] = waits.flatMap(({ steps }) => steps).find((one) => one.look && tasks[one.look[0]]?.frames[one.look[1]])?.look ?? [];
+    let task = tasks[stuck] ?? tasks.find((one) => one.crashed) ?? tasks[0];
+    let chosen = tasks[stuck] ? Math.max(0, placesOf(task).flatMap(([, places]) => places).indexOf(task.frames[call])) : firstOf(task);
     box.innerHTML = `<details class="reason minor" open><summary>Code and registers of each task</summary><label>Task <select>${tasks.map((one, index) => `<option value="${index}"${one === task ? ' selected' : ''}>${escape(one.name)}${one.crashed ? ', crashed' : ''}</option>`).join('')}</select></label><div class="places"></div><p class="note"></p><div class="listing" tabindex="0" role="region" aria-label="The code of the chosen call"></div><h4>Registers</h4><div class="registers"></div></details>`;
     const part = (name) => box.querySelector(name);
     function draw() {

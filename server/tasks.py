@@ -2,6 +2,7 @@
 
 It gets the ELF file, a core dump with the RAM of the chip, the name of the chip, the address of
 its efuses and their words. GDB with freertos-gdb finds the tasks, and esptool knows the efuses.
+A task that waits for a mutex has its address and the task that holds it.
 GDB also tells where the fields of a heap are, which depends on the settings of the app.
 """
 import importlib.util
@@ -20,6 +21,18 @@ def title(task):
         return task['pcTaskName'].string(errors='replace')
     except (gdb.error, UnicodeError):
         return '?'
+def waits(task):
+    # A mutex is a queue without items. The place is a guess until all of that fits.
+    at = int(task['xEventListItem']['pxContainer'])
+    if not at:
+        return {{}}
+    kind = gdb.lookup_type('Queue_t')
+    place = at - next(one.bitpos // 8 for one in kind.fields() if one.name == 'xTasksWaitingToReceive')
+    queue = gdb.Value(place).cast(kind.pointer()).dereference()
+    if any(int(queue[name]) for name in ('pcHead', 'uxItemSize', 'uxMessagesWaiting')) or int(queue['uxLength']) != 1:
+        return {{}}
+    forever = int(task['xStateListItem']['pxContainer']) == int(gdb.parse_and_eval('&xSuspendedTaskList'))
+    return dict(mutex=place, holder=int(queue['u']['xSemaphore']['xMutexHolder']), forever=forever)
 tasks = {{}}
 for one in TaskLists:
     try:
@@ -33,6 +46,10 @@ for one in TaskLists:
             for task in itertools.islice(FreeRtosList(items, 'TCB_t', check_length=True), 500):
                 it = task.dereference()
                 tasks[int(task)] = dict(task=int(task), size=it.type.sizeof, top=int(it['pxTopOfStack']), stack=int(it['pxStack']), end=int(it['pxEndOfStack']), name=title(it))
+                try:
+                    tasks[int(task)].update(waits(it))
+                except (gdb.error, StopIteration):
+                    pass  # The usual core dump does not have the mutexes.
         except gdb.error:
             pass
 total = int(gdb.parse_and_eval('uxCurrentNumberOfTasks'))
