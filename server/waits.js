@@ -21,15 +21,16 @@ function circlesOf(tasks) {
   return circles;
 }
 
-// The variable that points to a mutex or has it, the smallest if there are more.
+// The variable that has a mutex in it, or else points to it, the smallest if there are more.
 function nameOf(mutex, pieces, symbols) {
   const points = ({ address, size }) => {
     const piece = pieces.find((one) => address >= one.address && address + size <= one.address + one.bytes.length);
     for (let at = address + (-address & 3); piece && at + 4 <= address + size; at += 4) if (piece.bytes.readUInt32LE(at - piece.address) === mutex) return true;
     return false;
   };
-  return symbols.filter((one) => one.object && one.size <= 4096 && !/^(xIsrStack|task_stats)$/.test(one.name) && ((mutex >= one.address && mutex < one.address + one.size) || points(one)))
-    .sort((one, other) => one.size - other.size)[0]?.name.slice(0, 200) ?? null;
+  const has = ({ address, size }) => mutex >= address && mutex < address + size;
+  const known = symbols.filter((one) => one.object && one.size <= 4096 && !/^(xIsrStack|task_stats)$/.test(one.name)).sort((one, other) => one.size - other.size);
+  return (known.find(has) ?? known.find(points))?.name.slice(0, 200) ?? null;
 }
 
 // The circles for the page. `report` has the calls of the tasks with their code. `look` is the place of a
@@ -43,7 +44,7 @@ function readWaits(tasks, pieces, symbols, { tasks: shown, functions }) {
       const frame = shown[index]?.frames[call];
       // The report has the line where the call returns to, which can be the next one.
       const code = functions.find((one) => one.address === frame?.code)?.code.find((one) => one.address === frame.at);
-      return { task: name, mutex: nameOf(mutex, pieces, symbols), at: mutex, name: frame?.name ?? null, file: frame?.file ?? null, line: code?.line ?? frame?.line ?? null, look: frame ? [index, call] : null };
+      return { task: name, mutex: nameOf(mutex, pieces, symbols), at: mutex, name: frame?.name ?? null, ...(code?.line ? { file: code.file, line: code.line } : { file: frame?.file ?? null, line: frame?.line ?? null }), look: frame ? [index, call] : null };
     }),
   }));
 }
