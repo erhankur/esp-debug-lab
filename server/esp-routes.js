@@ -14,6 +14,7 @@ const { VariableMonitor, choose, valueOf, variableOf, withFields } = require('./
 const { chipOf, coreOf, ramCore, ramIn, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
 const { damageOf, findOwners, freedTwice, linked, readHeaps, savedHeap, spoils } = require('./heap.js');
 const { readWaits } = require('./waits.js');
+const { damagedTasks } = require('./tcb.js');
 const { follow, leave, watch, words } = require('./writer.js');
 const { readRom } = require('./rom.js');
 const { countCalls, entered, rank, takeSuspects } = require('./hotspots.js');
@@ -189,22 +190,27 @@ function createEsp(place) {
     return { ...report, functions: await readCalls(dump.elf, symbols, report.tasks) };
   }
 
-  // The same for a core dump that ESP-IDF made, with what it says about the heaps. The code that sets the
-  // variable of the block to look at first goes to the calls of the crashed task.
+  // The same for a core dump that ESP-IDF made, with what it says about the heaps. The code that sets
+  // the variable to look at first goes to the calls of the crashed task.
   async function explainSaved(dump, symbols) {
     const { calls, ...report } = await readDump(dump);
     const core = Buffer.from(report.core, 'base64');
     const { tasks = [], heap: layout } = await readTasks({ ...dump, core });
-    const heap = savedHeap(ramIn(core), symbols, tasks, layout);
-    const suspect = heap?.before.find((one) => one.used);
+    const pieces = ramIn(core);
+    const heap = savedHeap(pieces, symbols, tasks, layout);
+    const spoiled = damagedTasks(tasks, pieces, symbols, new Set(report.tasks.map((one) => one.task)));
+    const block = heap?.before.find((one) => one.used);
+    const near = spoiled.find((one) => one.before)?.before;
+    const suspect = block ? block.global && { name: block.owner, address: block.variable, why: 'which points to the block that may have been written past its end' }
+      : near && { ...near, why: `which ${near.inside ? 'has' : 'lies just before'} the damaged TCB` };
     const crashed = report.tasks.find((one) => one.crashed);
-    if (suspect?.global && crashed) {
-      const stores = (await readStores(dump.elf, suspect.variable).catch(() => [])).slice(0, 6);
-      if (stores.length) crashed.trail = { origin: [], stack: [], last: [], ...crashed.trail, heap: stores.map((one) => ({ ...one, note: `This code sets or uses ${suspect.owner}, which points to the block that may have been written past its end.` })) };
+    if (suspect && crashed) {
+      const stores = (await readStores(dump.elf, suspect.address).catch(() => [])).slice(0, 6);
+      if (stores.length) crashed.trail = { origin: [], stack: [], last: [], ...crashed.trail, heap: stores.map((one) => ({ ...one, note: `This code sets or uses ${suspect.name}, ${suspect.why}.` })) };
     }
     const functions = await readCalls(dump.elf, symbols, report.tasks);
-    const waits = readWaits(tasks, ramIn(core), symbols, { ...report, functions });
-    return { ...report, ...(heap && { heap }), functions, ...(waits.length && { waits }) };
+    const waits = readWaits(tasks, pieces, symbols, { ...report, functions });
+    return { ...report, ...(heap && { heap }), functions, ...(waits.length && { waits }), ...(spoiled.length && { spoiled }) };
   }
 
   // The damage of the heap, or null. `twice` is the stack pointer of a crash that says that a block was

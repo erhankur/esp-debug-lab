@@ -111,6 +111,16 @@ const Crash = {};
       + `<small>Usually one of them was written past its end. This is a hint and no proof, because a core dump does not say who wrote.${next ? ` The block behind that place belongs to ${escape(next)}. Something may also have written before its start.` : ''}</small></details>`;
   };
 
+  // A task whose TCB was overwritten. It has no writer, so it names what lies before the TCB.
+  const spoiled = ({ task, at, top, stack, end, text, ahead, before }) => {
+    const { escape } = DebugWords;
+    const outside = top < stack || top > end;
+    return `<details class="reason" open><summary>The TCB of the task ${escape(task)} is damaged, so the crash may come from other code than the one that crashed.</summary><p>${outside ? `Its saved stack pointer is ${hex(top)}, but its stack is from ${hex(stack)} to ${hex(end)}.` : 'Its links in the lists of FreeRTOS do not lead back to it.'}</p>`
+      + (text ? `<p>The TCB begins at ${hex(at)}. The text <code>${escape(text)}</code> lies over it${ahead ? ` and begins ${ahead} ${ahead === 1 ? 'byte' : 'bytes'} before it` : ''}.</p>` : '')
+      + (before ? `<p><mark>Look here first</mark> <code>${escape(before.name)}</code> ${before.inside ? 'has this TCB in it' : 'lies just before the TCB'}.</p>` : '')
+      + '<small>This is a hint and no proof, because a core dump does not say who wrote.</small></details>';
+  };
+
   // Tasks that wait for each other, each with the mutex that the next one holds.
   const waiting = ({ ends, steps }) => {
     const { escape } = DebugWords;
@@ -135,7 +145,7 @@ const Crash = {};
     const missing = left === null ? 'Tasks can be missing, because the lists of FreeRTOS could not be read.' : left ? `${left} ${left === 1 ? 'task is' : 'tasks are'} missing, because the crash broke the lists of FreeRTOS or the stack is not in the internal RAM.` : '';
     const blind = ['file', 'dump'].includes(from) && !report.heap && /^Crash: Task watchdog/m.test(text) ? 'This core dump cannot show tasks that wait for each other. ESP-IDF saves what it needs with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.' : '';
     const title = /^Crash: (.+)$/m.exec(text)?.[1] ?? text.split('\n')[0];
-    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved(report) : ''}${(report.waits ?? []).map(waiting).join('')}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>Core dump, with registers and tasks</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
+    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved(report) : ''}${(report.spoiled ?? []).map(spoiled).join('')}${(report.waits ?? []).map(waiting).join('')}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>Core dump, with registers and tasks</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
   };
   Crash.sources = Object.keys(sources);
 
@@ -153,7 +163,7 @@ const Crash = {};
     const hidden = (frames, trail) => isKnown(frames[0]?.at) && trail?.stack.some((one) => one.name && !frames.some(({ name }) => name === one.name));
     const placesOf = ({ frames, trail }) => [
       trail?.stack.length && !isKnown(frames[0]?.at) ? ['Calls of the task, from the hardware trace', [...frames.slice(0, 1).map((one) => ({ ...one, name: null })), ...trail.stack]] : ['Calls of the task', frames],
-      ['Code of the block to look at first', trail?.heap ?? []],
+      ['Code to look at first', trail?.heap ?? []],
       ...(hidden(frames, trail) ? [['Calls of the task, from the hardware trace', trail.stack]] : []),
       ['Where the bad value came from', trail?.origin ?? []], [lastCalls, trail?.last ?? []]].filter(([, all]) => all.length);
     // A crash at an address without code starts where the bad address came from.

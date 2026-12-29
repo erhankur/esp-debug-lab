@@ -45,7 +45,7 @@ for one in TaskLists:
         try:
             for task in itertools.islice(FreeRtosList(items, 'TCB_t', check_length=True), 500):
                 it = task.dereference()
-                tasks[int(task)] = dict(task=int(task), size=it.type.sizeof, top=int(it['pxTopOfStack']), stack=int(it['pxStack']), end=int(it['pxEndOfStack']), name=title(it))
+                tasks[int(task)] = dict(task=int(task), size=it.type.sizeof, top=int(it['pxTopOfStack']), stack=int(it['pxStack']), end=int(it['pxEndOfStack']), owned=all(int(it[item]['pvOwner']) == int(task) for item in ('xStateListItem', 'xEventListItem')), name=title(it))
                 try:
                     tasks[int(task)].update(waits(it))
                 except (gdb.error, StopIteration):
