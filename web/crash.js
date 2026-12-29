@@ -126,7 +126,7 @@ const Crash = {};
     const rows = before.map((one) => `<li>${one === first ? '<mark>Look here first</mark> ' : ''}${nameOf(one)}, ${one.size.toLocaleString('en')} bytes at ${hex(one.address)}${one.used ? `, ${broken === 'guard' ? 'its guard was overwritten' : 'used up to its end'}` : ''}${one.text ? `. It has the text <code>${escape(one.text)}</code>` : ''}</li>`).join('');
     return `<details class="reason" open><summary>The heap ${broken === 'likely' ? 'may be' : 'is'} damaged, so the crash may come from other code than the one that crashed.</summary>${written(by)}<p>${why}</p><h4>Blocks before that place, the nearest first</h4><ol>${rows}</ol>`
       + (by ? '' : `<small>Usually one of them was written past its end. This is a hint and no proof, because a core dump does not say who wrote.${next ? ` The block behind that place belongs to ${escape(next)}. Something may also have written before its start.` : ''}</small>`)
-      + (live && !by ? '<p><button data-writer="start">Find the code that wrote it</button></p><small>This needs a board with the same build. It resets the chip and runs the app again, and works if the app does the same again at the same address.</small>' : '')
+      + (live && !by ? `<p><button data-writer="start">${live === 'board' ? 'Connect a board and find the code that wrote it' : 'Find the code that wrote it'}</button></p><small>This needs a board with the same build. It resets the chip and runs the app again, and works if the app does the same again at the same address.</small>` : '')
       + '</details>';
   };
 
@@ -180,7 +180,7 @@ const Crash = {};
     return { ...found, chip: boot ? /ESP-ROM:(esp32[a-z]*\d*)/.exec(boot.text)[1] : null };
   };
 
-  // `live` says that the reader can go on with a chip.
+  // `live` says that the reader can go on with a chip, and is 'board' if none is connected yet.
   Crash.draw = (report, live = false, traces = true) => {
     if (!report) return '';
     const { escape } = DebugWords;

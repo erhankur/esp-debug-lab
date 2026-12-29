@@ -1912,7 +1912,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   function drawCrash(value) {
     crashed = value;
     $('crash-boards').innerHTML = '';
-    $('crash-found').innerHTML = Crash.draw(crashed, Boolean(session || field), EspMap.traces(session?.target));
+    $('crash-found').innerHTML = Crash.draw(crashed, session ? true : field && 'board', EspMap.traces(session?.target));
     Crash.look($('crash-tasks'), crashed ?? {});
   }
   $('crash-now').addEventListener('click', () => during(async () => {
