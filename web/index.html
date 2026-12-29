@@ -39,7 +39,7 @@
 <h2 id="begin-name">Get started</h2>
 <button id="find" class="main">Connect a board</button>
 <p>Work with it live, over USB.</p>
-<div id="boards" aria-live="polite"></div>
+<div id="boards" class="boards" aria-live="polite"></div>
 <label class="file">Open a file<input type="file" id="capture" accept=".oujt,.zip,.log,.txt,.elf,.bin,.b64,.core,.dmp"></label>
 <p>Or drop it here.</p>
 <ul class="opens">
@@ -151,6 +151,7 @@
 <div class="head">
 <div class="bar acts"><button id="crash-now">Explain the crash</button><button id="crash-elf" hidden>Add an ELF file</button><button id="crash-stop" hidden>Stop the search</button><span id="crash-how" role="status"></span></div>
 </div>
+<div id="crash-boards" class="boards" aria-live="polite"></div>
 <div id="crash-found" class="reasons"></div>
 <div id="crash-tasks" class="reasons" hidden></div>
 </div>

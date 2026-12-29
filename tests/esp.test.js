@@ -405,6 +405,7 @@ test('a crash is explained from the halted chip, or else from what the app print
     const file = async (bytes, app = elf) => ask(`dump?size=${bytes.length}&name=app.elf`, Buffer.concat([bytes, app]));
     const alone = Buffer.from(core, 'base64');
     const opened = await file(alone);
+    assert.deepEqual([opened.search, (await ask('writer', { id, start: true, saved: 'another' })).status], [undefined, 400], 'without damage there is nothing to search');
     assert.deepEqual([opened.from, opened.chip, opened.text, opened.core, opened.tasks[0].frames[0].code], ['file', 'esp32c5', halted.text, core, 0x40800dbc], opened.error);
     const flash = Buffer.concat([Buffer.alloc(12), alone]);
     flash.writeUInt32LE(23 * 65536 + 0x104, 4);

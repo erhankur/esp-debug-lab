@@ -247,6 +247,10 @@ test('the heap of a core dump file is a hint, and a crash in the heap says when 
   assert.match(draw(broken), /heap is damaged.*behind 0x40801010.*the task radio is there.*<li>a block without a known owner.*<li><mark>Look here first<\/mark> <code>s_&lt;b>x.*used up to its end.*no proof/s);
   assert.doesNotMatch(draw(broken), /<[bi]>/);
   assert.match(draw({ ...broken, broken: 'likely' }), /may be damaged.*old pointer/s);
+  const live = (more) => Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: broken, ...more }, true);
+  assert.doesNotMatch(draw(broken), /data-writer/, 'a saved session has no core dump file to search with');
+  assert.match(live(), /data-writer="start".*needs a board with the same build/s);
+  assert.match(live({ by: { calls: ['copy() at main/a.c:2'], source: null, core: 0, task: 'one' } }), /^(?!.*data-writer).*Written by copy\(\) at main\/a\.c:2.*Look here first/s);
   const whole = { broken: null, at: null, before: [], next: null, lost: [] };
   assert.match(draw(whole), /freed twice/);
   assert.doesNotMatch(draw(whole, 'Crash: Load access fault'), /freed twice|damaged/);

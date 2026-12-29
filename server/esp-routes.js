@@ -12,7 +12,7 @@ const { CacheMonitor } = require('./cache.js');
 const VariableView = require('../web/variable-view.js');
 const { VariableMonitor, choose, valueOf, variableOf, withFields } = require('./variables.js');
 const { chipOf, coreOf, ramCore, ramIn, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
-const { damageOf, findOwners, freedTwice, linked, readHeaps, savedHeap, spoils } = require('./heap.js');
+const { damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils } = require('./heap.js');
 const { readWaits } = require('./waits.js');
 const { damagedTasks, stacksOf } = require('./tcb.js');
 const { follow, leave, watch, words } = require('./writer.js');
@@ -34,6 +34,7 @@ const refuse = (message, status = 400) => Object.assign(new Error(message), { st
 function createEsp(place) {
   let boards = new Map(); // The chips of the last search, each under a name that no other search gives.
   let session = null;
+  let saved = null; // The heap damage in the core dump file that was opened last, for a search on a board.
 
   // Searching, connecting and ending wait for each other, so that two pages cannot start two
   // debuggers or end one that the other has just started.
@@ -222,16 +223,16 @@ function createEsp(place) {
     return { ...report, ...(heap && { heap }), functions, ...(waits.length && { waits }), ...(spoiled.length && { spoiled }), ...(stacks.length && { stacks }) };
   }
 
-  // The damage of the heap, or null. `twice` is the stack pointer of a crash that says that a block was
+  // The damage of the heap, or null. The places for the search are kept. `twice` is the stack pointer of a crash that says that a block was
   // freed twice. A crash is explained without the damage too.
   async function damaged(found, memory, core, more, twice) {
+    found.places = [];
     const heaps = heapsOf(found, memory, more);
     if (!heaps) return null;
-    if (damageOf(memory, heaps)) {
-      await decode(found, memory, core, heaps, more.tasks);
-      return damageOf(memory, heaps);
-    }
-    return twice ? freedTwice(memory, heaps, twice) : null;
+    if (damageOf(memory, heaps)) await decode(found, memory, core, heaps, more.tasks);
+    const damage = damageOf(memory, heaps) ?? (twice ? freedTwice(memory, heaps, twice) : null);
+    if (damage) found.places = [damage, ...earlier(damage, heaps)];
+    return damage;
   }
 
   const romOf = async (found) => { found.rom ??= await readRom(found, (at, count) => apart(found, () => words(found, at, count))); };
@@ -341,7 +342,7 @@ function createEsp(place) {
         fs.rmSync(elf, { force: true });
         throw error;
       }
-      found.damage = null;
+      found.places = [];
       found.variables?.fail('Another ELF file was chosen.');
       const called = String(name ?? 'the file');
       const [fits, place] = await Promise.all([compare(found), placeOf(elf, called, bytes)]);
@@ -403,7 +404,8 @@ function createEsp(place) {
         }
         const file = core.readUInt32BE(0) === 0x7f454c46 ? { core } : { dump: core, kind: 'raw' };
         const [report, place] = await Promise.all([explainSaved({ folder, elf, chip, ...file }, symbols), placeOf(elf, String(name ?? ''), app)]);
-        return { from: 'file', chip, place, ...report };
+        saved = { search: randomUUID(), sha: createHash('sha256').update(app).digest('hex'), places: report.heap ? savedPlaces(report.heap) : [] };
+        return { from: 'file', chip, place, ...report, ...(saved.places.length && { search: saved.search }) };
       } finally {
         fs.rmSync(folder, { recursive: true, force: true });
       }
@@ -418,13 +420,15 @@ function createEsp(place) {
       stayAwake();
       const { elf, folder, symbols, hash, target: chip } = found;
       const app = typeof dump === 'string' && /^[A-Za-z0-9+/=\n]+$/.test(dump) ? async () => {
-        return { from: 'dump', ...await explainSaved({ folder, elf, chip, dump }, symbols) };
+        const report = await explainSaved({ folder, elf, chip, dump }, symbols);
+        found.places = report.heap ? savedPlaces(report.heap) : [];
+        return { from: 'dump', ...report };
       } : null;
       if (app && !old) return app();
       // With the file of another build the crash would be looked for in the wrong place of the RAM.
       const other = await compare(found) === false;
       const halted = other ? null : await found.crash(symbols);
-      found.damage = null;
+      found.places = [];
       if (halted) {
         const trace = traceOf(halted, symbols);
         const more = await readTasks({ folder, elf, chip, core: coreOf(halted, symbols, hash).core, fuses: halted.fuses });
@@ -433,7 +437,6 @@ function createEsp(place) {
         const report = await explain({ folder, elf, chip, core }, symbols);
         const twice = /block already marked as free|multi_heap_free multi_heap_poisoning\.c:\d+ \(head != NULL\)/.test(report.text) ? halted.ram.readUInt32LE(halted.frame - halted.address + 8) : null;
         const damage = await damaged(found, memory, core, more, twice);
-        found.damage = damage;
         const pieces = [{ address: halted.address, bytes: halted.ram }];
         const stacks = stacksOf(more.tasks ?? [], pieces);
         const waits = readWaits(more.tasks ?? [], pieces, symbols, report);
@@ -443,8 +446,8 @@ function createEsp(place) {
       if (!other && found.state?.running === false && symbols.some((one) => one.name === 'registered_heaps')) {
         const memory = await found.memory(addressOf(symbols, 'registered_heaps'));
         const core = ramCore(memory);
-        found.damage = await damaged(found, memory, core, await readTasks({ folder, elf, chip, core }));
-        if (found.damage) return { from: 'heap', damage: found.damage };
+        const damage = await damaged(found, memory, core, await readTasks({ folder, elf, chip, core }));
+        if (damage) return { from: 'heap', damage };
       }
       if (app) return app();
       if ((typeof panic !== 'string' || !panic) && other) throw refuse('This ELF file is not from the app on the chip, so the crash cannot be found. Choose the ELF file of the build that is flashed.');
@@ -515,24 +518,34 @@ function createEsp(place) {
     }),
 
     // The code that did the damage that was found last. The page asks until there is an answer. `start`
-    // runs the app again from its start, and `stop` ends the search. A write is the damage if it was not
-    // made by the allocator and went into what belongs to the allocator at that time.
-    writer: ({ id, start, stop }) => search(id, start, async (found) => {
-      const { damage, elf, folder, target: chip } = found;
+    // runs the app again from its start, and `stop` ends the search. `saved` names the core dump file whose
+    // damage is wanted. A write is the damage if it was not made by the allocator and went into what belongs
+    // to the allocator at that time.
+    writer: ({ id, start, stop, saved: wanted }) => search(id, start, async (found) => {
       stayAwake();
       if (stop) {
         await disarm(found);
         return { state: found.state };
       }
+      if (start && wanted) {
+        if (saved?.search !== wanted) throw refuse('Another core dump was opened in the meantime. Open this one again.');
+        if (saved.sha !== found.sha) throw refuse('This ELF file is not that of the core dump.');
+        found.places = saved.places;
+      }
+      const { elf, folder, target: chip } = found;
+      const hunt = start ? { places: found.places ?? [], frees: [], more: null } : found.search?.hunt;
+      if (!hunt) throw refuse('The search has ended. Start it again.');
+      const [damage, ...others] = hunt.places;
       if (!damage) throw refuse('Explain the crash first. It says which memory was damaged.');
       const { at, kind, control } = damage;
       if (start) {
+        const fits = await compare(found);
+        if (fits === false) throw refuse('Another build is on the chip. Flash the one of this ELF file, then search again.');
+        if (!fits) throw refuse('Nobody can say yet whether this ELF file is that of the app on the chip. Let the app run for a moment, then search again.');
         await romOf(found);
         await arm(found, elf, at);
-        found.search.hunt = { frees: [], more: null };
+        found.search.hunt = hunt;
       }
-      const hunt = found.search?.hunt;
-      if (!hunt) throw refuse('The search has ended. Start it again.');
       const twice = kind === 'twice';
       const { writes, stopped, hit } = await apart(found, () => follow(found, at, async ({ pc, was, now }, word) => {
         if (was === now) return false;
@@ -542,6 +555,13 @@ function createEsp(place) {
         return !allocates(found, pc) && (kind !== 'link' || Boolean(await word(damage.block.address - 4) & 1));
       }));
       const read = (memory) => readTasks({ folder, elf, chip, core: ramCore(memory), fuses: memory.fuses });
+      // Goes on with another place, from the start of the app again. The page shows it if its block is known.
+      const next = async (places) => {
+        hunt.places = places;
+        await arm(found, elf, places[0].at);
+        found.search.hunt = hunt;
+        return { writes, state: found.state, ...(places[0].block && { damage: places[0] }) };
+      };
       const finish = async (by) => {
         await disarm(found);
         return { writes, stopped, state: found.state, ...(by && { by: { ...by, source: await sourceOf(found, by.calls) } }) };
@@ -549,10 +569,7 @@ function createEsp(place) {
       if (hit && kind === 'list') {
         // The block that malloc() took out of the list had the wrong link, so its link is searched next.
         await disarm(found);
-        found.damage = { kind: 'link', at: hit.was + 8, text: null, block: { address: hit.was + 8, size: null, free: true, owner: null, name: null } };
-        await arm(found, elf, found.damage.at);
-        found.search.hunt = hunt;
-        return { writes, state: found.state, damage: found.damage };
+        return next([{ kind: 'link', at: hit.was + 8, text: null, block: { address: hit.was + 8, size: null, free: true, owner: null, name: null } }]);
       }
       if (hit) {
         const memory = await found.memory(at);
@@ -573,6 +590,10 @@ function createEsp(place) {
         }
       }
       if (!stopped) return { writes, state: found.state };
+      if (!twice && others.length) {
+        await disarm(found);
+        return next(others);
+      }
       const [by, ...earlier] = await Promise.all(hunt.frees.map(async (one) => callsAt(found, one.hit, one.memory, await read(one.memory))));
       return finish(by && { ...by, earlier });
     }),

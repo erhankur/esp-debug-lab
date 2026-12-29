@@ -208,16 +208,18 @@ function pathOf(block, blocks) {
   return null;
 }
 
+// Which guard of a block was overwritten, and where. If its size is wrong too, it is the one in front.
+const guardPlace = ({ address, size, guard }) => (guard.asked <= size - 12 ? { kind: 'guard', at: (address + 8 + guard.asked) & ~3 } : { kind: 'head', at: address + 4 });
+
 // The first damage in the heaps, or null. `at` is the damaged word and `kind` says what it is, the guard
 // or the size behind `block`, the head that heap poisoning puts before it, or the link of the freed `block`.
 // A `list` of the allocator has no block, but the place of its data as `control`. `text` is what was written over a guard
 // or a size, if it is text that begins in front of it.
 function damageOf({ ram, address }, heaps) {
   const blocks = heaps.flatMap((heap) => heap.blocks);
-  const fits = ({ guard, size }) => guard.asked <= size - 12;
   const spoiled = blocks.find((one) => one.guard?.good === false);
   const heap = heaps.find((one) => one.damage && one.blocks.length);
-  const { kind, at, block, control } = spoiled ? { ...(fits(spoiled) ? { kind: 'guard', at: (spoiled.address + 8 + spoiled.guard.asked) & ~3 } : { kind: 'head', at: spoiled.address + 4 }), block: spoiled } : heap?.damage ?? {};
+  const { kind, at, block, control } = spoiled ? { ...guardPlace(spoiled), block: spoiled } : heap?.damage ?? {};
   if (kind === 'list') return { kind, at, text: null, block: null, control };
   if (!block || at < address || at + 4 > address + ram.length) return null;
   const readable = (place) => place >= 0 && place < ram.length && ram[place] > 31 && ram[place] < 127;
@@ -229,6 +231,21 @@ function damageOf({ ram, address }, heaps) {
 }
 
 const about = (block, blocks) => ({ address: block.address, size: block.guard?.good || block.guard?.asked <= block.size - 12 ? block.guard.asked : block.size, free: block.free, owner: block.owner?.name ?? null, name: pathOf(block, blocks) });
+
+// Where else the damage can have begun. A size that is wrong but still possible leads on to a place behind
+// it, so the ends of the used blocks before that place count too, the nearest first.
+function earlier({ kind, at }, heaps) {
+  if (kind !== 'size') return [];
+  const { blocks } = heaps.find((heap) => heap.blocks.some((one) => one.address + one.size === at)) ?? { blocks: [] };
+  return blocks.filter((one) => !one.free && one.address + one.size < at).slice(-3).reverse().map((one) => ({ kind, at: one.address + one.size, text: null, block: about(one, blocks) }));
+}
+
+// The same places in what `savedHeap` found. A block that is used up to its end comes first.
+function savedPlaces({ broken, at, before }) {
+  if (broken === 'guard') return [{ kind: 'guard', at }];
+  const ends = before.filter((one) => one.used).map((one) => one.address + one.size);
+  return broken ? [...new Set([...ends, at])].map((one) => ({ kind: 'size', at: one })) : [];
+}
 
 // The block that the app wanted to free although it was free, or null. Its address is still on the
 // stack of the crashed task, whose innermost words come first. Heap poisoning gives the app a later one.
@@ -300,7 +317,7 @@ function savedHeap(pieces, symbols, tasks, layout) {
     return { address: block.address, size: block.size, owner: block.owner?.name ?? null, global: block.owner?.kind === 'global', variable: block.owner?.variable ?? null, used, text };
   };
   const spoiled = full.flatMap((heap) => heap.blocks).find((one) => one.guard?.good === false);
-  if (spoiled) return { broken: 'guard', at: spoiled.address + spoiled.size, before: [about(spoiled)], next: null, lost: [] };
+  if (spoiled) return { broken: 'guard', at: guardPlace(spoiled).at, before: [about(spoiled)], next: null, lost: [] };
   const variables = symbols.filter(({ object, name, address, size }) => object && size <= 4096 && address >= from && address + size <= to && !/^(xIsrStack|task_stats)$/.test(name));
   const found = full.map((heap, index) => {
     const end = behind(heap);
@@ -315,4 +332,4 @@ function savedHeap(pieces, symbols, tasks, layout) {
   return found.find((one) => one.broken === 'proved') ?? found.find((one) => one.broken) ?? { broken: null, at: null, before: [], next: null, lost: [] };
 }
 
-module.exports = { damageOf, findOwners, freedTwice, linked, readHeaps, savedHeap, spoils };
+module.exports = { damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils };

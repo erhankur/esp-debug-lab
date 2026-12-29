@@ -124,8 +124,9 @@ input { font: inherit; color: var(--ink); background: var(--bg); min-height: 44p
 #begin p { margin: 8px 0 0; color: var(--soft); font-size: 15px; }
 .opens { margin: 10px 0 0; padding: 0; list-style: none; color: var(--soft); font-size: 15px; line-height: 1.7; }
 .opens b { color: var(--ink); font-weight: 600; }
-#boards button { display: block; width: 100%; margin-top: 10px; text-align: left; }
-#boards small { display: block; color: var(--soft); overflow-wrap: anywhere; }
+.boards button { display: block; width: 100%; margin-top: 10px; text-align: left; }
+#crash-boards:not(:empty) { margin: 0 14px 10px; }
+.boards small { display: block; color: var(--soft); overflow-wrap: anywhere; }
 @media (max-width: 900px) {
   #start { grid-template-columns: minmax(0, 1fr); padding-block: 28px; }
   #start h1 { margin: 0; }

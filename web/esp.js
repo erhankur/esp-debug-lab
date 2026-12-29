@@ -100,7 +100,7 @@
     for (const one of $('changes-form').elements) one.disabled = busy || !session || tracing || Boolean(counted?.on || watched?.on);
     $('changes-stop').disabled = !following;
     $('heap-read').disabled = busy || !halted();
-    for (const button of $('boards').querySelectorAll('button')) button.disabled = busy;
+    for (const button of document.querySelectorAll('.boards button')) button.disabled = busy;
     const [kind, words] = document.body.dataset.file ? ['', { recording: 'Recording', session: 'Saved session', log: 'Log', 'core dump': field?.panic ? 'Crash log' : 'Core dump' }[document.body.dataset.file]] : !state ? ['', last ? 'Session ended' : ''] : state.running ? ['running', 'Running'] : state.name === 'halted' ? ['stop', state.core === null || state.core === undefined ? 'Halted' : `Halted, core ${state.core}`] : ['waiting', String(state.name).replace(/^./, (first) => first.toUpperCase())];
     $('status').className = kind;
     $('status').textContent = words;
@@ -1854,13 +1854,13 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   let crashed = null;
   let hunting = false; // Whether the code that damaged the heap is still wanted.
   // The app runs again until it does the same damage. Each call to the server is one short piece of that.
-  const findWriter = () => during(async () => {
+  async function findWriter() {
     let writes = 0;
     let answer = null;
     hunting = true;
     $('crash-stop').hidden = false;
     try {
-      for (let given = { start: true }; hunting && !answer?.by && !answer?.stopped; given = {}) {
+      for (let given = { start: true, saved: crashed.search }; hunting && !answer?.by && !answer?.stopped; given = {}) {
         sayCrash(`The app runs again. ${count(writes, 'write')} to that place so far.`);
         answer = await ask('writer', { id: session.id, ...given });
         writes += answer.writes;
@@ -1884,11 +1884,23 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       age();
       drawChip();
     }
-  });
+  }
+  // Looks for who damaged the heap of a core dump file, on a board with the same build.
+  async function searchOn(board) {
+    const [report, { app }] = [crashed, field];
+    putBack();
+    try {
+      await connect({ board, elf: app });
+    } finally {
+      drawCrash(report);
+    }
+    tab('crash');
+    return findWriter();
+  }
   $('crash-stop').addEventListener('click', () => { hunting = false; });
   $('crash-found').addEventListener('click', (event) => {
     const { writer, heap } = event.target.closest('button')?.dataset ?? {};
-    if (writer) findWriter();
+    if (writer) during(() => (field ? findBoards($('crash-boards')) : findWriter()));
     if (heap) {
       tab('memory');
       viewMemory('heap');
@@ -1899,7 +1911,8 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   });
   function drawCrash(value) {
     crashed = value;
-    $('crash-found').innerHTML = Crash.draw(crashed, Boolean(session), EspMap.traces(session?.target));
+    $('crash-boards').innerHTML = '';
+    $('crash-found').innerHTML = Crash.draw(crashed, Boolean(session || field), EspMap.traces(session?.target));
     Crash.look($('crash-tasks'), crashed ?? {});
   }
   $('crash-now').addEventListener('click', () => during(async () => {
@@ -1981,24 +1994,27 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     if (name && !document.querySelector(`[data-do="${name}"]`).disabled) operate(name);
   });
 
-  $('find').addEventListener('click', () => during(async () => {
-    $('boards').innerHTML = '<p>Looking for chips…</p>';
+  async function findBoards(box) {
+    box.innerHTML = '<p>Looking for chips…</p>';
     let boards;
     try {
       let left;
       ({ boards, left } = await ask('find', {}));
       if (left) report(new Error(left));
     } catch (error) {
-      $('boards').innerHTML = '';
+      box.innerHTML = '';
       throw error;
     }
-    $('boards').innerHTML = boards.length ? boards.map((one) => `<button data-board="${escape(one.id)}">Connect to ${escape(one.name)}<small>${escape(one.files.join(', '))}</small></button>`).join('')
+    box.innerHTML = boards.length ? boards.map((one) => `<button data-board="${escape(one.id)}">Connect to ${escape(one.name)}<small>${escape(one.files.join(', '))}</small></button>`).join('')
       : '<p>No chip was found. Check the cable and that it is in the USB port for JTAG. If another OpenOCD uses the adapter, end that first.</p>';
-  }));
-  $('boards').addEventListener('click', (event) => {
-    const board = event.target.closest('[data-board]')?.dataset.board;
-    if (board !== undefined) during(() => connect({ board }));
-  });
+  }
+  $('find').addEventListener('click', () => during(() => findBoards($('boards'))));
+  for (const [id, go] of [['boards', (board) => connect({ board })], ['crash-boards', searchOn]]) {
+    $(id).addEventListener('click', (event) => {
+      const board = event.target.closest('[data-board]')?.dataset.board;
+      if (board !== undefined) during(() => go(board));
+    });
+  }
 
   async function connect(chip) {
     // The consoles start empty. The recordings stay, so that two sessions can be compared.
@@ -2267,6 +2283,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
 
   async function explainDump(file) {
     drawCrash(null);
+    field.app = file;
     $('keep').hidden = true;
     $('elf-name').textContent = file.name;
     sayCrash('Looking at the crash. This can take some seconds.');

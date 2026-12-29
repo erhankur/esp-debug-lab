@@ -2,7 +2,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { damageOf, findOwners, freedTwice, linked, readHeaps, savedHeap, spoils } = require('../server/heap.js');
+const { damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils } = require('../server/heap.js');
 const HeapView = require('../web/heap-view.js');
 const { layout, makeHeap } = require('./esp/heap.js');
 
@@ -211,7 +211,8 @@ test('a core dump that ends a heap too early shows the blocks to look at first',
   assert.deepEqual([proved.broken, proved.at, proved.lost], ['proved', second.address + second.bytes.length, ['radio']]);
   assert.deepEqual(proved.before.map(({ owner, used: full }) => [owner, full]), [['s_other', false], ['s_name', true]], 'the nearest is first, and the full one is marked');
   assert.match(proved.before[1].text, /^x+$/);
-  assert.equal(look(used, [task]).broken, null, 'a heap that is whole');
+  assert.deepEqual(savedPlaces(proved).map(({ at }) => at), [first, second].map((one) => one.address + one.bytes.length), 'the end of the full block is searched first');
+  assert.deepEqual([look(used, [task]).broken, savedPlaces(look(used, [task]))], [null, []], 'a heap that is whole');
   assert.deepEqual([look([first]).broken, look([first]).lost], ['likely', ['s_other']], 'a variable alone is no proof');
   // The allocator leaves the place of a free block in its last word, and the app did not write that.
   second.bytes.writeUInt32LE(second.address - 8, second.bytes.length - 4);
@@ -221,8 +222,17 @@ test('a core dump that ends a heap too early shows the blocks to look at first',
   assert.equal(look(used).broken, null, 'data that looks like one guard, in an app without heap poisoning');
   used.slice(1).forEach((one) => write(one, [0xabba1234, 0, 0xbaad5678]));
   assert.equal(look([first], [task]).broken, 'guard');
+  assert.deepEqual(savedPlaces(look([first], [task])), [{ kind: 'guard', at: first.address + 28 }], 'a guard says where it was overwritten');
   assert.deepEqual([look(used).broken, look(used).before[0].owner], ['guard', 's_name']);
   assert.equal(savedHeap([part(third.address, 16)], symbols, [task], layout), null, 'the usual core dump has no heap');
   ram.writeUInt32LE(heap, heap + layout.next - base);
   assert.ok(look(used), 'a list that goes round ends');
+});
+
+test('a wrong size that is still possible hides where the damage began', () => {
+  const { heaps, places } = read(({ ram, places: all }) => ram.fill('A', all[4] - 4 - base, all[4] - base));
+  const damage = damageOf(read(({ ram, places: all }) => ram.fill('A', all[4] - 4 - base, all[4] - base)), heaps);
+  assert.equal(damage.at, places[4] - 4);
+  assert.deepEqual(earlier(damage, heaps).map(({ at }) => at), [places[3] - 4, places[1] - 4], 'only used blocks, the nearest first');
+  assert.deepEqual(earlier({ kind: 'guard', at: damage.at }, heaps), []);
 });

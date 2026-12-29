@@ -10,7 +10,7 @@
 
 - **Explain a crash**: the reason, the source line, the calls that led there, and the code and registers of each task.
 - **Analyse a crash from the field, without a board**: from a core dump file, or from a UART log with the registers and the stack.
-- **Find who damaged the heap**: the damaged block, and in many cases the line that wrote into it.
+- **Find who damaged the heap**: the damaged block, and in many cases the line that wrote into it. This also works from a core dump file, on a board with the same build.
 - **Find a deadlock**: which task waits for which mutex, who holds it, and the line where it waits.
 - **Find a damaged task (TCB)**: what was written over it, and the code to look at first.
 - **See the stack of each task**: how much was never used, which one is full, and a function that calls itself without end.
