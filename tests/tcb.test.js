@@ -2,7 +2,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { damagedTasks } = require('../server/tcb.js');
+const { damagedTasks, stacksOf } = require('../server/tcb.js');
 Object.assign(globalThis, { DebugWords: require('../web/debug-words.js'), ToolText: require('../web/tool-text.js') });
 const Crash = require('../web/crash.js');
 
@@ -33,4 +33,17 @@ test('a damaged TCB shows the text over it and the variable before it', () => {
   const page = Crash.draw({ from: 'file', tool: 'x', text: 'Crash: x', spoiled: [one, inside] });
   assert.match(page, /TCB of the task &#60;b&#62;one.*0x72657465.*Basement water meter.*16 bytes before it.*Look here first.*s_label.*just before/s);
   assert.doesNotMatch(page, /<b>one/);
+});
+
+test('the stack of a task says how much of it was never used', () => {
+  const bytes = Buffer.alloc(0x100, 0xa5);
+  bytes[0x30] = 0;
+  const all = [['wide', 0, 0x100], ['full', 0x30, 0x60], ['away', 0x80, 0x200], ['wrong', 0x80, 0x40]].map(([name, from, to]) => ({ name, stack: base + from, end: base + to }));
+  const stacks = stacksOf(all, [{ address: base, bytes }]);
+  assert.deepEqual(stacks, [{ task: 'full', size: 0x30, left: 0 }, { task: 'wide', size: 0x100, left: 0x30 }]);
+  const draw = (text, more) => Crash.draw({ from: 'file', tool: 'x', text, tasks: [{ name: 'main', crashed: true, frames: Array(12).fill({ name: '<b>dig</b>' }) }], ...more });
+  const page = draw('Crash: Stack protection fault', { stacks });
+  assert.match(page, /stack of full, wide is almost.*&#60;b&#62;dig.*is 12 times in the calls of main.*0 of 48 bytes left.*width:100\.0%/s);
+  assert.match(draw('Crash: Stack protection fault'), /calls itself/, 'the usual core dump has the calls');
+  assert.doesNotMatch(draw('Crash: Load access fault'), /calls itself/);
 });

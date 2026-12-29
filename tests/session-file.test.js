@@ -57,6 +57,7 @@ test('a core dump from a file is saved without any traffic', async () => {
   const crash = { from: 'file', tool: 'esp-coredump 1.19.0', text: 'Crash: <one>', info: '', trace: null, core: new Uint8Array([1, 2]),
     heap: { broken: 'proved', at: 32, before: [{ address: 16, size: 16, owner: 's_name', global: true, used: true, text: null }], next: null, lost: ['main'] },
     waits: [{ ends: false, steps: [{ task: 'main', mutex: null, at: 16, name: 'work', file: 'a.c', line: 2, look: [0, 1] }] }],
+    stacks: [{ task: 'main', size: 8, left: 4 }],
     spoiled: [{ task: 'main', at: 16, top: 1, stack: 2, end: 3, text: null, ahead: 0, before: { name: 's_name', address: 8, inside: false } }],
     tasks: [{ name: 'main', crashed: true, trail: { origin: [{ pc: 8, note: 'read' }], stack: [], last: [], heap: [{ pc: 8 }] }, registers: [{ name: 'pc', value: 0xffffffff }], frames: [{ pc: 4, name: null, file: null, line: null }, { pc: 8, name: 'work', file: 'a.c', line: 2, code: 6, at: 6 }] }],
     functions: [{ name: 'work', address: 6, code: [{ address: 6, word: '0001', text: 'nop', file: '/a.c', line: 2 }], sources: [{ file: '/a.c', name: 'a.c', text: '\n<b>' }] }] };
@@ -64,7 +65,7 @@ test('a core dump from a file is saved without any traffic', async () => {
   assert.deepEqual((await save(crash)).crash, crash);
   await assert.rejects(save(null), /damaged/);
   const { tasks: [task], functions: [work] } = crash;
-  for (const wrong of [{ waits: [{ ends: false, steps: [{ task: 'main', at: 1, look: ['<b>', 0] }] }] }, { spoiled: [{ ...crash.spoiled[0], ahead: '<b>' }] }, { heap: { ...crash.heap, broken: '<b>' } }, { heap: { ...crash.heap, at: null } }, { heap: { ...crash.heap, before: [{ address: 16 }] } }, { tasks: [{ ...task, name: 1 }] }, { tasks: [{ ...task, registers: [{ name: 'pc', value: '<b>' }] }] }, { tasks: [{ ...task, frames: [{ pc: '1' }] }] }, { tasks: [{ ...task, trail: { origin: [{ pc: 8, note: 1 }], stack: [], last: [] } }] }, { tasks: [{ ...task, trail: {} }] },
+  for (const wrong of [{ waits: [{ ends: false, steps: [{ task: 'main', at: 1, look: ['<b>', 0] }] }] }, { stacks: [{ task: 'main', size: 8, left: 9 }] }, { spoiled: [{ ...crash.spoiled[0], ahead: '<b>' }] }, { heap: { ...crash.heap, broken: '<b>' } }, { heap: { ...crash.heap, at: null } }, { heap: { ...crash.heap, before: [{ address: 16 }] } }, { tasks: [{ ...task, name: 1 }] }, { tasks: [{ ...task, registers: [{ name: 'pc', value: '<b>' }] }] }, { tasks: [{ ...task, frames: [{ pc: '1' }] }] }, { tasks: [{ ...task, trail: { origin: [{ pc: 8, note: 1 }], stack: [], last: [] } }] }, { tasks: [{ ...task, trail: {} }] },
     { functions: [{ ...work, code: [] }] }, { functions: [{ ...work, code: [{ ...work.code[0], word: 7 }] }] }, { functions: [{ ...work, sources: [{ file: 'a' }] }] }]) {
     await assert.rejects(save({ ...crash, ...wrong }), /damaged/, JSON.stringify(wrong));
   }

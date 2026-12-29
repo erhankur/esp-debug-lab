@@ -18,7 +18,7 @@ const SessionFile = {};
   const spoken = ['command', 'at', 'failed', 'output'];
 
   const traceParts = ['about', 'calls', 'code'];
-  const crashParts = ['from', 'tool', 'text', 'info', 'trace', 'left', 'damage', 'by', 'heap', 'waits', 'spoiled'];
+  const crashParts = ['from', 'tool', 'text', 'info', 'trace', 'left', 'damage', 'by', 'heap', 'waits', 'spoiled', 'stacks'];
   const codeParts = ['tasks', 'functions'];
   const profileParts = ['about', 'hot', 'problem'];
   const paths = { commands: 'commands.json', log: 'openocd.log', uart: 'uart.jsonl', crash: 'crash.json', code: 'crash-code.json', core: 'coredump.elf', raw: 'trace/001.esptrace', trace: 'trace/001.json', profile: 'trace/profile.json', flame: 'trace/profile.speedscope.json', cache: 'cache.json', spots: 'cache-hotspots.json', variables: 'variables.json', heap: 'heap.json', ram: 'heap-ram.bin', changes: 'changes.json' };
@@ -181,6 +181,7 @@ const SessionFile = {};
 
   const isSpoiled = (all) => Array.isArray(all) && all.every((one) => isObject(one) && has(one, { task: isText, at: isCount, top: isCount, stack: isCount, end: isCount, text: maybe(isText), ahead: isCount,
     before: maybe((it) => isObject(it) && isText(it.name) && isBool(it.inside)) }));
+  const isStacks = (all) => Array.isArray(all) && all.every((one) => isObject(one) && isText(one.task) && isCount(one.size) && one.size > 0 && upTo(one.size)(one.left));
   const isWaits = (all) => Array.isArray(all) && all.every((one) => isObject(one) && isBool(one.ends) && Array.isArray(one.steps) && one.steps.length > 0 && one.steps.every((it) => isObject(it)
     && has(it, { task: isText, mutex: maybe(isText), at: isCount, name: maybe(isText), file: maybe(isText), line: maybe(isCount), look: maybe((look) => Array.isArray(look) && look.length === 2 && look.every(isCount)) })));
 
@@ -268,7 +269,7 @@ const SessionFile = {};
     list(heard, (one) => isObject(one) && Number.isFinite(one.t) && isText(one.text));
     const uart = heard.map(({ t, text }) => ({ t, text }));
     const [said = null] = known.crash.map(([, text]) => parse(text));
-    need(said === null || (isObject(said) && (said.from === 'heap' ? isDamage(said.damage) : sources.includes(said.from) && isText(said.tool) && isText(said.text)) && has(said, { damage: maybe(isDamage), heap: maybe(isSaved), waits: maybe(isWaits), spoiled: maybe(isSpoiled), by: maybe(isWriter), info: maybe(isText), left: maybe(isCount), trace: maybe((value) => ['used', 'unused', 'open', 'none'].includes(value)) })));
+    need(said === null || (isObject(said) && (said.from === 'heap' ? isDamage(said.damage) : sources.includes(said.from) && isText(said.tool) && isText(said.text)) && has(said, { damage: maybe(isDamage), heap: maybe(isSaved), waits: maybe(isWaits), spoiled: maybe(isSpoiled), stacks: maybe(isStacks), by: maybe(isWriter), info: maybe(isText), left: maybe(isCount), trace: maybe((value) => ['used', 'unused', 'open', 'none'].includes(value)) })));
     const only = (kind) => {
       need(known[kind].length < 2);
       return known[kind][0]?.[1];

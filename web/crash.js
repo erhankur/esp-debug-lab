@@ -121,6 +121,23 @@ const Crash = {};
       + '<small>This is a hint and no proof, because a core dump does not say who wrote.</small></details>';
   };
 
+  // The stack of each task, the one with the least left first, and a function that calls itself until its stack is full.
+  const stacks = ({ stacks: all = [], tasks = [], text }) => {
+    const { escape } = DebugWords;
+    const few = 128;
+    const low = all.filter((one) => one.left < few).map((one) => escape(one.task));
+    const crashed = /^Crash: .*stack/im.test(text) && tasks.find((one) => one.crashed);
+    const counts = new Map();
+    for (const { name } of crashed ? crashed.frames : []) if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+    const again = [...counts].filter(([, count]) => count >= 10);
+    if (!all.length && !again.length) return '';
+    const whole = (value) => value.toLocaleString('en');
+    const rows = all.map(({ task, size, left }) => `<tr${left < few ? ' class="low"' : ''}><td>${escape(task)}</td><td>${whole(left)} of ${whole(size)} bytes left</td><td><span class="bar-of" style="width:${(100 * (size - left) / size).toFixed(1)}%"></span></td></tr>`).join('');
+    return `<details class="reason${low.length || again.length ? '' : ' minor'}"${low.length || again.length ? ' open' : ''}><summary>${low.length ? `The stack of ${low.join(', ')} is almost or completely full.` : 'Stack of each task'}</summary>`
+      + again.map(([name, count]) => `<p><code>${escape(name)}()</code> is ${count} times in the calls of ${escape(crashed.name)}, so it calls itself.</p>`).join('')
+      + (rows ? `<table class="stacks">${rows}</table><small>What is left was never used. A large variable that was never written counts as left too, so a task can have less than this.</small>` : '') + '</details>';
+  };
+
   // Tasks that wait for each other, each with the mutex that the next one holds.
   const waiting = ({ ends, steps }) => {
     const { escape } = DebugWords;
@@ -145,7 +162,7 @@ const Crash = {};
     const missing = left === null ? 'Tasks can be missing, because the lists of FreeRTOS could not be read.' : left ? `${left} ${left === 1 ? 'task is' : 'tasks are'} missing, because the crash broke the lists of FreeRTOS or the stack is not in the internal RAM.` : '';
     const blind = ['file', 'dump'].includes(from) && !report.heap && !report.waits && /^Crash: Task watchdog/m.test(text) ? 'This core dump cannot show tasks that wait for each other. ESP-IDF saves what it needs with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.' : '';
     const title = /^Crash: (.+)$/m.exec(text)?.[1] ?? text.split('\n')[0];
-    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved(report) : ''}${(report.spoiled ?? []).map(spoiled).join('')}${(report.waits ?? []).map(waiting).join('')}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>Core dump, with registers and tasks</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
+    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved(report) : ''}${(report.spoiled ?? []).map(spoiled).join('')}${(report.waits ?? []).map(waiting).join('')}${stacks(report)}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>Core dump, with registers and tasks</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
   };
   Crash.sources = Object.keys(sources);
 
