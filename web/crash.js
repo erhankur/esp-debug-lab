@@ -78,9 +78,9 @@ const Crash = {};
     return number === source.line ? `<mark>${row}</mark>` : row;
   }).join('\n')}</pre>` : '');
 
-  const ownCall = (calls) => DebugWords.escape(calls.find((one) => / at (?!components\/(heap|esp_libc)\/)/.test(one)) ?? calls[0] ?? 'code without a name');
+  const ownCall = (calls) => DebugWords.escape(calls.find((one) => / at (?!components\/(heap|esp_libc|freertos)\/)/.test(one)) ?? calls[0] ?? 'code without a name');
   // The code that the search found.
-  const written = (by, twice) => (by ? `<h4>${twice ? 'Freed before by' : 'Written by'} ${ownCall(by.calls)}</h4><p>This was ${Crash.where(by)}.${twice ? '' : ' The chip was halted at this write.'}</p>${Crash.source(by.source)}<p>Its calls, the innermost first</p><pre>${by.calls.map(DebugWords.escape).join('\n')}</pre>` : '');
+  const written = (by, twice) => (by ? `<h4>${twice ? 'Freed before by' : 'Written by'} ${ownCall(by.calls)}</h4><p>This was ${Crash.where(by)}.${twice || by.of === 'return' ? '' : ' The chip was halted at this write.'}</p>${Crash.source(by.source)}<p>Its calls, the innermost first</p><pre>${by.calls.map(DebugWords.escape).join('\n')}</pre>` : '');
 
   // What the heap says about the crash. Its damage is often older than the crash and from other code. Who
   // did it is only known after the search, so before that the text names the place and what is usual.
@@ -102,10 +102,13 @@ const Crash = {};
     return `<details class="reason" open><summary>${twice ? 'A block was freed twice.' : `The heap is damaged${alone ? '. The app has not crashed yet.' : ', so the crash may come from other code than the one that crashed.'}`}</summary><p>${what}</p>`
       + written(by, twice)
       + (earlier ? `<p>The same address was also freed before that, the newest first. Other code can get a freed block in between, so look for the one that keeps an old pointer.</p><ol>${earlier}</ol>` : '')
-      + (live ? `<p>${by ? '' : `<button data-writer="start">${twice ? 'Find who freed it before' : 'Find the code that wrote it'}</button> `}${block ? `<button data-heap="${block.address}">Show the block in the heap</button>` : ''}</p>`
+      + (live ? `<p>${by ? '' : `<button data-writer="heap">${twice ? 'Find who freed it before' : 'Find the code that wrote it'}</button> `}${block ? `<button data-heap="${block.address}">Show the block in the heap</button>` : ''}</p>`
         + (by ? '' : '<small>This resets the chip and runs the app again. It works if the app uses the same address again.</small>') : '')
       + '</details>';
   };
+
+  // The way to the writer. `live` is 'board' if no chip is connected yet.
+  const search = (live, of) => `<p><button data-writer="${of}">${live === 'board' ? 'Connect a board and find the code that wrote it' : 'Find the code that wrote it'}</button></p><small>${live === 'board' ? 'This needs a board with the same build. It' : 'This'} resets the chip and runs the app again, and works if the app does the same again at the same address.</small>`;
 
   // What a core dump file says about the heap. It has no writer, so it names the blocks to look at first.
   // A board with the same build can find the writer.
@@ -126,22 +129,25 @@ const Crash = {};
     const rows = before.map((one) => `<li>${one === first ? '<mark>Look here first</mark> ' : ''}${nameOf(one)}, ${one.size.toLocaleString('en')} bytes at ${hex(one.address)}${one.used ? `, ${broken === 'guard' ? 'its guard was overwritten' : 'used up to its end'}` : ''}${one.text ? `. It has the text <code>${escape(one.text)}</code>` : ''}</li>`).join('');
     return `<details class="reason" open><summary>The heap ${broken === 'likely' ? 'may be' : 'is'} damaged, so the crash may come from other code than the one that crashed.</summary>${written(by)}<p>${why}</p><h4>Blocks before that place, the nearest first</h4><ol>${rows}</ol>`
       + (by ? '' : `<small>Usually one of them was written past its end. This is a hint and no proof, because a core dump does not say who wrote.${next ? ` The block behind that place belongs to ${escape(next)}. Something may also have written before its start.` : ''}</small>`)
-      + (live && !by ? `<p><button data-writer="start">${live === 'board' ? 'Connect a board and find the code that wrote it' : 'Find the code that wrote it'}</button></p><small>This needs a board with the same build. It resets the chip and runs the app again, and works if the app does the same again at the same address.</small>` : '')
+      + (live && !by ? search(live, 'heap') : '')
       + '</details>';
   };
 
-  // A task whose TCB was overwritten. It has no writer, so it names what lies before the TCB.
-  const spoiled = ({ task, at, top, stack, end, text, ahead, before }) => {
+  // A task whose TCB was overwritten. Without the writer it names what lies before the TCB.
+  const spoiled = (by, live) => ({ task, at, top, stack, end, text, ahead, before }) => {
     const { escape } = DebugWords;
     const outside = top < stack || top > end;
-    return `<details class="reason" open><summary>The TCB of the task ${escape(task)} is damaged, so the crash may come from other code than the one that crashed.</summary><p>${outside ? `Its saved stack pointer is ${hex(top)}, but its stack is from ${hex(stack)} to ${hex(end)}.` : 'Its links in the lists of FreeRTOS do not lead back to it.'}</p>`
+    return `<details class="reason" open><summary>The TCB of the task ${escape(task)} is damaged, so the crash may come from other code than the one that crashed.</summary>${written(by)}<p>${outside ? `Its saved stack pointer is ${hex(top)}, but its stack is from ${hex(stack)} to ${hex(end)}.` : 'Its links in the lists of FreeRTOS do not lead back to it.'}</p>`
       + (text ? `<p>The TCB begins at ${hex(at)}. The text <code>${escape(text)}</code> lies over it${ahead ? ` and begins ${ahead} ${ahead === 1 ? 'byte' : 'bytes'} before it` : ''}.</p>` : '')
       + (before ? `<p><mark>Look here first</mark> <code>${escape(before.name)}</code> ${before.inside ? 'has this TCB in it' : 'lies just before the TCB'}.</p>` : '')
-      + '<small>This is a hint and no proof, because a core dump does not say who wrote.</small></details>';
+      + (by ? '' : `<small>This is a hint and no proof, because nobody recorded who wrote.</small>${live ? search(live, 'task') : ''}`) + '</details>';
   };
 
+  // A function that returned to a wrong address, since its return address on the stack was overwritten.
+  const smashed = ({ task, at, value }, by, live) => `<details class="reason" open><summary>A return address on the stack of the task ${DebugWords.escape(task)} was overwritten.</summary>${written(by)}<p>A function returned to ${hex(value)}, where no code is. It read this address from its stack at ${hex(at)}.</p>${by ? '' : `<small>Usually a local variable of that function was written past its end.</small>${live ? search(live, 'return') : ''}`}</details>`;
+
   // The stack of each task, the one with the least left first, and a function that calls itself until its stack is full.
-  const stacks = ({ stacks: all = [], tasks = [], text }) => {
+  const stacks = ({ stacks: all = [], tasks = [], text = '' }) => {
     const { escape } = DebugWords;
     const few = 128;
     const low = all.filter((one) => one.left < few).map((one) => escape(one.task));
@@ -184,14 +190,17 @@ const Crash = {};
   Crash.draw = (report, live = false, traces = true) => {
     if (!report) return '';
     const { escape } = DebugWords;
-    const { from, tool, text, info, core, trace, left, damage, by } = report;
+    const { from, tool, text, info, core, trace, left, damage, by: writer } = report;
+    const byOf = (what) => (writer && (writer.of ?? 'heap') === what ? writer : null);
+    const by = byOf('heap');
     if (from === 'heap') return damaged(damage, by, live, true);
+    const missing = left === null ? 'Tasks can be missing, because the lists of FreeRTOS could not be read.' : left ? `${left} ${left === 1 ? 'task is' : 'tasks are'} missing, because ${from === 'halt' ? '' : 'the crash broke the lists of FreeRTOS or '}the stack is not in the internal RAM.` : '';
+    if (from === 'halt') return `${(report.waits ?? []).map(waiting).join('')}${stacks(report)}<p class="note">${report.waits ? '' : 'The app has not crashed, and no tasks wait for each other. '}Below is what each task was doing when the chip was halted.${missing && ` ${missing}`}</p>`;
     const [what, more] = sources[from];
     const hint = trace === 'used' || trace === 'unused' ? '' : trace === 'open' ? 'The app was recording a hardware trace, but nobody knows where it ends. ESP-IDF finishes it for a debugger if the app is built with CONFIG_ESP_RISCV_TRACE_OPENOCD and CONFIG_ESP_DEBUG_OCDAWARE.' : from === 'chip' && !traces ? '' : more;
-    const missing = left === null ? 'Tasks can be missing, because the lists of FreeRTOS could not be read.' : left ? `${left} ${left === 1 ? 'task is' : 'tasks are'} missing, because the crash broke the lists of FreeRTOS or the stack is not in the internal RAM.` : '';
     const blind = ['file', 'dump'].includes(from) && !report.heap && !report.waits && /^Crash: Task watchdog/m.test(text) ? 'This core dump cannot show tasks that wait for each other. ESP-IDF saves what it needs with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.' : '';
     const title = /^Crash: (.+)$/m.exec(text)?.[1] ?? text.split('\n')[0];
-    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved(report, live) : ''}${(report.spoiled ?? []).map(spoiled).join('')}${(report.waits ?? []).map(waiting).join('')}${stacks(report)}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>${from === 'panic' ? 'Registers and stack, as the chip printed them' : 'Core dump, with registers and tasks'}</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
+    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved({ ...report, by }, live) : ''}${(report.spoiled ?? []).map(spoiled(byOf('task'), live)).join('')}${report.smashed ? smashed(report.smashed, byOf('return'), live) : ''}${(report.waits ?? []).map(waiting).join('')}${stacks(report)}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>${from === 'panic' ? 'Registers and stack, as the chip printed them' : 'Core dump, with registers and tasks'}</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
   };
   Crash.sources = Object.keys(sources);
 

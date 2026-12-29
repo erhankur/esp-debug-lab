@@ -183,7 +183,7 @@ test('damage of the heap comes before the crash, and names are only text', () =>
   const damage = { kind: 'size', at: 0x40801010, text: '<i>long</i>', block: { address: 0x40801000, size: 16, name: 's_<b>x</b>', owner: null } };
   const by = { calls: ['strcpy()', 'copy() at main/a.c:2'], source: { file: 'main/a.c', line: 2, from: 1, lines: ['{', 'a<b;'] }, core: 0, task: '<u>t</u>' };
   const draw = (more, live) => Crash.draw({ from: 'chip', tool: 'esp-coredump', text: 'Crash: abort', damage, ...more }, live);
-  assert.match(draw({}, true), /behind <code>s_&lt;b>x.*16 bytes at 0x40801000.*&lt;i>long.*data-writer="start".*The app crashed/s);
+  assert.match(draw({}, true), /behind <code>s_&lt;b>x.*16 bytes at 0x40801000.*&lt;i>long.*data-writer="heap".*The app crashed/s);
   assert.doesNotMatch(draw({}), /<button data-(writer|heap)/, 'a saved crash has no chip to search on');
   const found = draw({ by }, true);
   assert.match(found, /Written by copy\(\) at main\/a\.c:2.*task &lt;u>t.*<mark> +2 +a&lt;b;<\/mark>.*Show the block/s);
@@ -236,7 +236,7 @@ test('the table at the start of the ROM says where its functions are', () => {
 test('a block that was freed twice shows who freed it before', () => {
   const by = { calls: ['tlsf_free()', 'free() at components/esp_libc/src/heap.c:34', 'work() at main/a.c:5'], source: null, core: 0, task: 'one', earlier: [{ calls: ['release() at main/a.c:9'], core: 1, task: 'two' }] };
   const page = Crash.draw({ from: 'heap', by, damage: { kind: 'twice', at: 1, text: null, block: { address: 0x40801000, size: 16, name: null, owner: null } } }, true);
-  assert.match(Crash.draw({ from: 'heap', damage: { kind: 'list', at: 0x40801000, text: null, block: null } }, true), /list of free blocks at 0x40801000.*data-writer="start"/);
+  assert.match(Crash.draw({ from: 'heap', damage: { kind: 'list', at: 0x40801000, text: null, block: null } }, true), /list of free blocks at 0x40801000.*data-writer="heap"/);
   assert.match(page, /freed twice.*Freed before by work\(\) at main\/a\.c:5.*<li>release\(\) at main\/a\.c:9, in the task two on core 1/s);
 });
 
@@ -249,12 +249,20 @@ test('the heap of a core dump file is a hint, and a crash in the heap says when 
   assert.match(draw({ ...broken, broken: 'likely' }), /may be damaged.*old pointer/s);
   const live = (more) => Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: broken, ...more }, true);
   assert.doesNotMatch(draw(broken), /data-writer/, 'a saved session has no core dump file to search with');
-  assert.match(Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: broken }, 'board'), />Connect a board and find/);
-  assert.match(live(), /data-writer="start">Find the code.*needs a board with the same build/s);
+  assert.match(Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: broken }, 'board'), />Connect a board and find.*needs a board with the same build/s);
+  assert.match(live(), /data-writer="heap">Find the code.*This resets the chip/s);
   assert.match(live({ by: { calls: ['copy() at main/a.c:2'], source: null, core: 0, task: 'one' } }), /^(?!.*data-writer).*Written by copy\(\) at main\/a\.c:2.*Look here first/s);
   const whole = { broken: null, at: null, before: [], next: null, lost: [] };
   assert.match(draw(whole), /freed twice/);
   assert.doesNotMatch(draw(whole, 'Crash: Load access fault'), /freed twice|damaged/);
   assert.match(draw(null), /CAPTURE_DRAM/);
   assert.doesNotMatch(draw(null, 'Crash: Load access fault'), /CAPTURE_DRAM/);
+});
+
+test('a chip that was halted without a crash shows its tasks, or why they hang', () => {
+  const draw = (more) => Crash.draw({ from: 'halt', tool: 'x', left: 0, tasks: [], ...more }, true);
+  assert.match(draw(), /has not crashed, and no tasks wait for each other/);
+  const steps = [{ task: 'one', mutex: 's_bus', at: 1, name: 'show', file: 'a.c', line: 2, look: null }];
+  assert.match(draw({ waits: [{ ends: false, steps }], left: 1 }), /^<details.*Deadlock.*1 task is missing, because the stack/s);
+  assert.doesNotMatch(draw({ waits: [{ ends: false, steps }] }), /not crashed/);
 });

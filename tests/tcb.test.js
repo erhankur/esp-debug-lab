@@ -2,12 +2,12 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { damagedTasks, stacksOf } = require('../server/tcb.js');
+const { damagedTasks, lostReturn, stacksOf, taskPlaces } = require('../server/tcb.js');
 Object.assign(globalThis, { DebugWords: require('../web/debug-words.js'), ToolText: require('../web/tool-text.js') });
 const Crash = require('../web/crash.js');
 
 const base = 0x40801000;
-const good = { task: base + 0x20, name: '<b>one</b>', top: 0x40802100, stack: 0x40802000, end: 0x40802400, owned: true };
+const good = { task: base + 0x20, name: '<b>one</b>', top: 0x40802100, stack: 0x40802000, end: 0x40802400, lost: [] };
 const symbol = (name, at, size) => ({ name, address: base + at, size, object: true });
 const find = (task, symbols = [], text = '') => {
   const bytes = Buffer.alloc(0x100);
@@ -19,7 +19,7 @@ test('only a TCB that cannot be right is damaged', () => {
   assert.deepEqual(find({}), []);
   assert.deepEqual(find({ top: good.stack - 64 }), [], 'a stack overflow is something else');
   assert.deepEqual(find({ task: base + 0x40, top: 1 }), [], 'a broken list leads to memory that is no task');
-  assert.equal(find({ owned: false }).length, 1);
+  assert.equal(find({ lost: [base + 0x30] }).length, 1);
   assert.equal(find({ top: 0 }).length, 1);
   assert.equal(find({ top: 0, stack: 0, end: 0 }).length, 1);
   assert.equal(find({ top: good.end + 4 }).length, 1);
@@ -48,4 +48,25 @@ test('the stack of a task says how much of it was never used', () => {
   assert.match(page, /stack of full, wide is almost.*&#60;b&#62;dig.*is 12 times in the calls of main.*0 of 48 bytes left.*width:100\.0%/s);
   assert.match(draw('Crash: Stack protection fault'), /calls itself/, 'the usual core dump has the calls');
   assert.doesNotMatch(draw('Crash: Load access fault'), /calls itself/);
+});
+
+test('the search watches the stack pointer in a TCB, or the link that does not lead back', () => {
+  assert.deepEqual(taskPlaces(find({ top: 0 })), [{ kind: 'task', at: good.task, owner: null }]);
+  assert.deepEqual(taskPlaces(find({ lost: [base + 0x30] })), [{ kind: 'task', at: base + 0x30, owner: good.task }]);
+});
+
+test('a return address was overwritten if the task came from there to a place without code', () => {
+  const bytes = Buffer.alloc(0x40);
+  bytes.writeUInt32LE(0x55555555, 0x1c);
+  const look = (pc, ra, name = null) => lostReturn({ name: '<b>one</b>', registers: [['PC', pc], ['RA', ra], ['SP', base + 0x20]].map(([one, value]) => ({ name: one, value })), frames: [{ name }] }, [{ address: base, bytes }]);
+  const smashed = look(0x55555554, 0x55555555);
+  assert.deepEqual(smashed, { task: '<b>one</b>', at: base + 0x1c, value: 0x55555555 });
+  assert.equal(look(0x55555554, 0x42000001), null, 'a call through a wrong pointer');
+  assert.equal(look(0x42000000, 0x42000001), null, 'another word is on the stack');
+  assert.equal(look(0x55555554, 0x55555555, 'work'), null, 'there is code');
+  const page = (by, live) => Crash.draw({ from: 'file', tool: 'x', text: 'Crash: x', smashed, spoiled: find({ top: 0 }), by }, live);
+  assert.match(page(null, 'board'), /data-writer="task">Connect a board.*return address on the stack of the task &#60;b&#62;one.*0x55555555.*data-writer="return">Connect a board/s);
+  const found = page({ of: 'return', calls: ['memcpy() at components/esp_libc/a.c:1', 'copy() at components/freertos/queue.c:2', 'read() at main/a.c:3'], source: null, task: 'one', core: 0 }, true);
+  assert.match(found, /data-writer="task".*Written by read\(\) at main\/a\.c:3/s, 'the answer stands at its own question');
+  assert.doesNotMatch(found, /data-writer="return"/);
 });

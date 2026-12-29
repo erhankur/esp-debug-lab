@@ -18,7 +18,7 @@ const SessionFile = {};
   const spoken = ['command', 'at', 'failed', 'output'];
 
   const traceParts = ['about', 'calls', 'code'];
-  const crashParts = ['from', 'tool', 'text', 'info', 'trace', 'left', 'damage', 'by', 'heap', 'waits', 'spoiled', 'stacks'];
+  const crashParts = ['from', 'tool', 'text', 'info', 'trace', 'left', 'damage', 'by', 'heap', 'waits', 'spoiled', 'smashed', 'stacks'];
   const codeParts = ['tasks', 'functions'];
   const profileParts = ['about', 'hot', 'problem'];
   const paths = { commands: 'commands.json', log: 'openocd.log', uart: 'uart.jsonl', crash: 'crash.json', code: 'crash-code.json', core: 'coredump.elf', raw: 'trace/001.esptrace', trace: 'trace/001.json', profile: 'trace/profile.json', flame: 'trace/profile.speedscope.json', cache: 'cache.json', spots: 'cache-hotspots.json', variables: 'variables.json', heap: 'heap.json', ram: 'heap-ram.bin', changes: 'changes.json' };
@@ -269,7 +269,7 @@ const SessionFile = {};
     list(heard, (one) => isObject(one) && Number.isFinite(one.t) && isText(one.text));
     const uart = heard.map(({ t, text }) => ({ t, text }));
     const [said = null] = known.crash.map(([, text]) => parse(text));
-    need(said === null || (isObject(said) && (said.from === 'heap' ? isDamage(said.damage) : sources.includes(said.from) && isText(said.tool) && isText(said.text)) && has(said, { damage: maybe(isDamage), heap: maybe(isSaved), waits: maybe(isWaits), spoiled: maybe(isSpoiled), stacks: maybe(isStacks), by: maybe(isWriter), info: maybe(isText), left: maybe(isCount), trace: maybe((value) => ['used', 'unused', 'open', 'none'].includes(value)) })));
+    need(said === null || (isObject(said) && (said.from === 'heap' ? isDamage(said.damage) : said.from === 'halt' ? isText(said.tool) : sources.includes(said.from) && isText(said.tool) && isText(said.text)) && has(said, { damage: maybe(isDamage), heap: maybe(isSaved), waits: maybe(isWaits), spoiled: maybe(isSpoiled), smashed: maybe((one) => isObject(one) && has(one, { task: isText, at: isCount, value: isCount })), stacks: maybe(isStacks), by: maybe(isWriter), info: maybe(isText), left: maybe(isCount), trace: maybe((value) => ['used', 'unused', 'open', 'none'].includes(value)) })));
     const only = (kind) => {
       need(known[kind].length < 2);
       return known[kind][0]?.[1];

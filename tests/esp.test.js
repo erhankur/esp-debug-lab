@@ -405,7 +405,7 @@ test('a crash is explained from the halted chip, or else from what the app print
     const file = async (bytes, app = elf) => ask(`dump?size=${bytes.length}&name=app.elf`, Buffer.concat([bytes, app]));
     const alone = Buffer.from(core, 'base64');
     const opened = await file(alone);
-    assert.deepEqual([opened.search, (await ask('writer', { id, start: true, saved: 'another' })).status], [undefined, 400], 'without damage there is nothing to search');
+    assert.match((await ask('writer', { id, start: true, saved: 'another' })).error, /Another core dump was opened/);
     assert.deepEqual([opened.from, opened.chip, opened.text, opened.core, opened.tasks[0].frames[0].code], ['file', 'esp32c5', halted.text, core, 0x40800dbc], opened.error);
     const flash = Buffer.concat([Buffer.alloc(12), alone]);
     flash.writeUInt32LE(23 * 65536 + 0x104, 4);
@@ -429,7 +429,7 @@ test('a crash is explained from the halted chip, or else from what the app print
     ram.writeUInt32LE(0x42001111, 0x4000);
     ram.writeUInt32LE(runs, 0x114);
     write(true, crashed);
-    const task = (at, top) => ({ task: at, size: 100, top, stack: top - 0x100, end: top + 0x200 });
+    const task = (at, top) => ({ task: at, size: 100, top, stack: top - 0x100, end: top + 0x200, lost: [] });
     process.env.STAND_IN_TASKS = JSON.stringify({ tasks: [task(waits, base32 + 0x4000), task(crashed, base32 + frame), task(runs, base32 + 0x3000), task(far, 0x50000000)], total: 4, revision: 102 });
     const full = await ask('crash', { id });
     assert.equal(full.left, 1, full.error);

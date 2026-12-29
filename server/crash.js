@@ -145,7 +145,8 @@ function traceOf({ ram, address, core }, symbols) {
   return { note: Buffer.concat([head, ...records]), buffers: good.map(({ place, size }) => ({ address: place, size })) };
 }
 
-// The core dump of a chip that stands still in a crash, from what Esp.crash gives and, for more than
+// The core dump of a chip that stands still in a crash, from what Esp.crash gives. A chip that was halted
+// without a crash has no `frame`, so its registers count. It also has, for more than
 // the crashed task, what readTasks gives. `left` counts the tasks that FreeRTOS knows and that are
 // not in it, and is null if nobody knows.
 function coreOf({ chip, ram, address, frame, core, live = [] }, symbols, hash, trace = null, { tasks, total, revision = null } = {}) {
@@ -171,7 +172,7 @@ function coreOf({ chip, ram, address, frame, core, live = [] }, symbols, hash, t
   const interrupts = word('g_twdt_isr', 0, 1) ? 0 : word('port_uxInterruptNesting', core);
   const inside = (from, to) => from >= address && from < to && to <= address + ram.length;
   const saved = (place) => (inside(place, place + 128) ? { from: place, registers: ram.subarray(place - address, place - address + 128) } : null);
-  const crashed = saved(frame);
+  const crashed = frame ? saved(frame) : live[core] && { from: live[core].readUInt32LE(8), registers: live[core] };
   if (!crashed) throw refuse('The memory of the crashed app does not look as expected.');
   const known = (tasks ?? []).filter((one) => one.task !== task);
   const good = known.flatMap((one) => {

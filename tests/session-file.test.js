@@ -78,6 +78,9 @@ test('why the app crashed is saved with it', async () => {
   const back = await SessionFile.read(await SessionFile.pack(file));
   assert.deepEqual([back.crash, back.lines[0].at], [crash, 1700000000000]);
   assert.equal((await SessionFile.read(await SessionFile.pack({ ...file, crash: { ...crash, left: null } }))).crash.left, null);
+  const smashed = { task: 'one', at: 4, value: 5 };
+  for (const good of [{ from: 'halt', tool: 'x' }, { ...crash, smashed }]) assert.deepEqual((await SessionFile.read(await SessionFile.pack({ ...file, crash: good }))).crash, good);
+  await assert.rejects(SessionFile.pack({ ...file, crash: { ...crash, smashed: { ...smashed, value: '<b>' } } }).then(SessionFile.read), /damaged/);
   const core = new Uint8Array([127, 69, 76, 70, 0, 255]);
   const saved = await SessionFile.pack({ ...file, crash: { ...crash, core } });
   assert.deepEqual([...(await SessionFile.read(saved)).crash.core], [...core]);

@@ -493,11 +493,11 @@ class Esp extends OpenOcd {
   // pointer of each core and whether the chip stands in ROM.
   memory(address) {
     return this.ask(async () => {
-      const { name, pc } = await this.look();
+      const { name, pc, core } = await this.look();
       const cores = await this.within(this.send('set out {}; foreach one [target names] { append out "[$one curstate] " }; set out'));
       if (name !== 'halted' || /running/.test(cores)) throw new Error('Halt the chip first. While the app runs, its memory changes during the read.');
       const { live, fuses } = await this.around();
-      return { ...await this.dump(address), fuses, rom: EspMap.at(this.target, pc ?? 0) === 'ROM', sps: live.map((one) => one?.readUInt32LE(8) ?? null) };
+      return { ...await this.dump(address), fuses, live, core: core ?? 0, rom: EspMap.at(this.target, pc ?? 0) === 'ROM', sps: live.map((one) => one?.readUInt32LE(8) ?? null) };
     });
   }
 

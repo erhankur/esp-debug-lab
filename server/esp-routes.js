@@ -13,8 +13,8 @@ const VariableView = require('../web/variable-view.js');
 const { VariableMonitor, choose, valueOf, variableOf, withFields } = require('./variables.js');
 const { chipOf, coreOf, ramCore, ramIn, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
 const { damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils } = require('./heap.js');
-const { readWaits } = require('./waits.js');
-const { damagedTasks, stacksOf } = require('./tcb.js');
+const { circlesOf, readWaits } = require('./waits.js');
+const { damagedTasks, lostReturn, stacksOf, taskPlaces } = require('./tcb.js');
 const { follow, leave, watch, words } = require('./writer.js');
 const { readRom } = require('./rom.js');
 const { countCalls, entered, rank, takeSuspects } = require('./hotspots.js');
@@ -175,14 +175,27 @@ function createEsp(place) {
     return Object.keys(kinds).length > 0;
   }
 
-  // What the RAM of a halted app says about its heaps, or null if they are not there yet. After a reset
-  // the RAM still has the heap from before it, but then the stack is not one of the app.
-  function heapsOf({ symbols }, memory, { tasks = [], heap: layout }, started = false) {
-    const list = symbols.find((one) => one.name === 'registered_heaps');
-    if (!list || !layout) return null;
+  // Whether the RAM is that of an app that runs. After a reset it still has what was there before it, but
+  // then the stack is not one of the app.
+  function inApp({ symbols }, { sps }, { tasks = [] }) {
     const interrupts = symbols.find((one) => one.name === 'xIsrStack');
     const own = [...tasks.map(({ stack, end }) => [stack, end]), ...(interrupts ? [[interrupts.address, interrupts.address + interrupts.size]] : [])];
-    return started || memory.sps.some((sp) => own.some(([from, to]) => sp >= from && sp <= to)) ? readHeaps(memory, list.address, layout) : null;
+    return sps.some((sp) => own.some(([from, to]) => sp >= from && sp <= to));
+  }
+
+  // What the RAM of a halted app says about its heaps, or null if they are not there yet.
+  function heapsOf(found, memory, more, started = false) {
+    const list = found.symbols.find((one) => one.name === 'registered_heaps');
+    return list && more.heap && (started || inApp(found, memory, more)) ? readHeaps(memory, list.address, more.heap) : null;
+  }
+
+  // The tasks of an app that was halted without a crash, and which of them wait for each other.
+  async function hung({ folder, elf, target: chip, symbols, hash }, memory, more) {
+    const { core, left } = coreOf(memory, symbols, hash, null, more);
+    const { tool, tasks, functions } = await explain({ folder, elf, chip, core }, symbols);
+    const pieces = [{ address: memory.address, bytes: memory.ram }];
+    const [waits, stacks] = [readWaits(more.tasks, pieces, symbols, { tasks, functions }), stacksOf(more.tasks, pieces)];
+    return { from: 'halt', tool, tasks: tasks.map((one) => ({ ...one, crashed: false })), functions, left, ...(waits.length && { waits }), ...(stacks.length && { stacks }) };
   }
 
   // What the tool says about a core dump, with the code of all calls in it.
@@ -218,20 +231,24 @@ function createEsp(place) {
       if (stores.length) crashed.trail = { origin: [], stack: [], last: [], ...crashed.trail, heap: stores.map((one) => ({ ...one, note: `This code sets or uses ${suspect.name}, ${suspect.why}.` })) };
     }
     const functions = await readCalls(dump.elf, symbols, report.tasks);
+    const smashed = crashed && lostReturn(crashed, pieces);
     const stacks = stacksOf(tasks, pieces);
     const waits = readWaits(tasks, pieces, symbols, { ...report, functions });
-    return { ...report, ...(heap && { heap }), functions, ...(waits.length && { waits }), ...(spoiled.length && { spoiled }), ...(stacks.length && { stacks }) };
+    return { ...report, ...(heap && { heap }), functions, ...(waits.length && { waits }), ...(spoiled.length && { spoiled }), ...(smashed && { smashed }), ...(stacks.length && { stacks }) };
   }
+
+  // Where the search for who did it can watch, as a core dump shows it.
+  const placesIn = ({ heap, spoiled = [], smashed }) => ({ heap: heap ? savedPlaces(heap) : [], task: taskPlaces(spoiled), return: returnPlaces(smashed) });
+  const returnPlaces = (smashed) => (smashed ? [{ kind: 'return', ...smashed }] : []);
 
   // The damage of the heap, or null. The places for the search are kept. `twice` is the stack pointer of a crash that says that a block was
   // freed twice. A crash is explained without the damage too.
   async function damaged(found, memory, core, more, twice) {
-    found.places = [];
     const heaps = heapsOf(found, memory, more);
     if (!heaps) return null;
     if (damageOf(memory, heaps)) await decode(found, memory, core, heaps, more.tasks);
     const damage = damageOf(memory, heaps) ?? (twice ? freedTwice(memory, heaps, twice) : null);
-    if (damage) found.places = [damage, ...earlier(damage, heaps)];
+    if (damage) found.places.heap = [damage, ...earlier(damage, heaps)];
     return damage;
   }
 
@@ -268,7 +285,7 @@ function createEsp(place) {
   // The lines around the innermost of these calls that has a source file here, or null. The functions
   // of ESP-IDF that lead to the allocator say nothing.
   async function sourceOf({ elf, symbols }, calls) {
-    const [, name, file, line] = calls.map((one) => /^(\S+)\(\) at (?!components\/(?:heap|esp_libc)\/)(.+):(\d+)$/.exec(one)).find(Boolean) ?? [];
+    const [, name, file, line] = calls.map((one) => /^(\S+)\(\) at (?!components\/(?:heap|esp_libc|freertos)\/)(.+):(\d+)$/.exec(one)).find(Boolean) ?? [];
     const symbol = symbols.find((one) => one.name === name);
     const code = symbol && await readFunction(elf, symbols, symbol.address);
     const text = code?.sources.find((one) => one.file.endsWith(file))?.text;
@@ -342,7 +359,7 @@ function createEsp(place) {
         fs.rmSync(elf, { force: true });
         throw error;
       }
-      found.places = [];
+      found.places = null;
       found.variables?.fail('Another ELF file was chosen.');
       const called = String(name ?? 'the file');
       const [fits, place] = await Promise.all([compare(found), placeOf(elf, called, bytes)]);
@@ -404,8 +421,8 @@ function createEsp(place) {
         }
         const file = core.readUInt32BE(0) === 0x7f454c46 ? { core } : { dump: core, kind: 'raw' };
         const [report, place] = await Promise.all([explainSaved({ folder, elf, chip, ...file }, symbols), placeOf(elf, String(name ?? ''), app)]);
-        saved = { search: randomUUID(), sha: createHash('sha256').update(app).digest('hex'), places: report.heap ? savedPlaces(report.heap) : [] };
-        return { from: 'file', chip, place, ...report, ...(saved.places.length && { search: saved.search }) };
+        saved = { search: randomUUID(), sha: createHash('sha256').update(app).digest('hex'), places: placesIn(report) };
+        return { from: 'file', chip, place, ...report, search: saved.search };
       } finally {
         fs.rmSync(folder, { recursive: true, force: true });
       }
@@ -421,14 +438,14 @@ function createEsp(place) {
       const { elf, folder, symbols, hash, target: chip } = found;
       const app = typeof dump === 'string' && /^[A-Za-z0-9+/=\n]+$/.test(dump) ? async () => {
         const report = await explainSaved({ folder, elf, chip, dump }, symbols);
-        found.places = report.heap ? savedPlaces(report.heap) : [];
+        found.places = placesIn(report);
         return { from: 'dump', ...report };
       } : null;
       if (app && !old) return app();
       // With the file of another build the crash would be looked for in the wrong place of the RAM.
       const other = await compare(found) === false;
       const halted = other ? null : await found.crash(symbols);
-      found.places = [];
+      found.places = { heap: [], task: [], return: [] };
       if (halted) {
         const trace = traceOf(halted, symbols);
         const more = await readTasks({ folder, elf, chip, core: coreOf(halted, symbols, hash).core, fuses: halted.fuses });
@@ -439,19 +456,35 @@ function createEsp(place) {
         const damage = await damaged(found, memory, core, more, twice);
         const pieces = [{ address: halted.address, bytes: halted.ram }];
         const stacks = stacksOf(more.tasks ?? [], pieces);
+        // A broken list can lead to anything, so a task has to look like one.
+        const known = (more.tasks ?? []).filter((one) => one.name && one.stack >= halted.address && one.stack < halted.address + halted.ram.length);
+        const spoiled = damagedTasks(known, pieces, symbols, new Set(known.map((one) => one.task)));
+        found.places.task = taskPlaces(spoiled);
+        const crashed = report.tasks.find((one) => one.crashed);
+        const smashed = crashed && lostReturn(crashed, pieces);
+        found.places.return = returnPlaces(smashed);
         const waits = readWaits(more.tasks ?? [], pieces, symbols, report);
-        return { from: 'chip', ...report, ...(waits.length && { waits }), ...(stacks.length && { stacks }), ...(damage && { damage }), left, trace: report.trace ?? (trace?.open ? 'open' : trace ? 'unused' : 'none') };
+        return { from: 'chip', ...report, ...(waits.length && { waits }), ...(stacks.length && { stacks }), ...(spoiled.length && { spoiled }), ...(smashed && { smashed }), ...(damage && { damage }), left, trace: report.trace ?? (trace?.open ? 'open' : trace ? 'unused' : 'none') };
       }
-      // Damage does no harm until the allocator comes there, so the app may not have crashed yet.
-      if (!other && found.state?.running === false && symbols.some((one) => one.name === 'registered_heaps')) {
-        const memory = await found.memory(addressOf(symbols, 'registered_heaps'));
+      // Damage does no harm until the allocator comes there, so the app may not have crashed yet. It can also hang.
+      let stands = null;
+      if (!other && found.state?.running === false && symbols.some((one) => one.name === 'pxCurrentTCBs')) {
+        const memory = await found.memory(addressOf(symbols, 'pxCurrentTCBs'));
         const core = ramCore(memory);
-        const damage = await damaged(found, memory, core, await readTasks({ folder, elf, chip, core }));
+        const more = await readTasks({ folder, elf, chip, core, fuses: memory.fuses });
+        const damage = await damaged(found, memory, core, more);
         if (damage) return { from: 'heap', damage };
+        if (more.tasks && memory.live[memory.core] && inApp(found, memory, more)) {
+          stands = () => hung(found, memory, more);
+          if (circlesOf(more.tasks).length) return stands();
+        }
       }
       if (app) return app();
       if ((typeof panic !== 'string' || !panic) && other) throw refuse('This ELF file is not from the app on the chip, so the crash cannot be found. Choose the ELF file of the build that is flashed.');
-      if (typeof panic !== 'string' || !panic) throw refuse('The chip is not halted in a crash, and the UART console has no core dump and no registers of one. If you think that the heap is damaged, halt the chip and press again.');
+      if (typeof panic !== 'string' || !panic) {
+        if (stands) return stands();
+        throw refuse('The chip is not halted in a crash, and the UART console has no core dump and no registers of one. If the app hangs or you think that the heap is damaged, halt the chip and press again.');
+      }
       // This tool does not look whether the file fits.
       if (typeof printed === 'string' && printed && !found.sha.startsWith(printed)) throw refuse('The crash in the UART console is that of another app than this ELF file.');
       return { from: 'panic', ...await readPanic({ elf, panic, reason }) };
@@ -519,9 +552,9 @@ function createEsp(place) {
 
     // The code that did the damage that was found last. The page asks until there is an answer. `start`
     // runs the app again from its start, and `stop` ends the search. `saved` names the core dump file whose
-    // damage is wanted. A write is the damage if it was not made by the allocator and went into what belongs
+    // damage is wanted, and `of` says what was damaged, the 'heap', a 'task' or a 'return' address. In the heap a write is the damage if it was not made by the allocator and went into what belongs
     // to the allocator at that time.
-    writer: ({ id, start, stop, saved: wanted }) => search(id, start, async (found) => {
+    writer: ({ id, start, stop, saved: wanted, of }) => search(id, start, async (found) => {
       stayAwake();
       if (stop) {
         await disarm(found);
@@ -532,23 +565,33 @@ function createEsp(place) {
         if (saved.sha !== found.sha) throw refuse('This ELF file is not that of the core dump.');
         found.places = saved.places;
       }
-      const { elf, folder, target: chip } = found;
-      const hunt = start ? { places: found.places ?? [], frees: [], more: null } : found.search?.hunt;
+      const { elf, folder, symbols, target: chip } = found;
+      const hunt = start ? { places: (['heap', 'task', 'return'].includes(of) && found.places?.[of]) || [], of, frees: [], more: null } : found.search?.hunt;
       if (!hunt) throw refuse('The search has ended. Start it again.');
       const [damage, ...others] = hunt.places;
       if (!damage) throw refuse('Explain the crash first. It says which memory was damaged.');
-      const { at, kind, control } = damage;
+      const { at, kind, control, owner, value: wrong } = damage;
+      // FreeRTOS keeps the stack pointer of each task at such an address.
+      const sound = (value) => (owner ? value === owner : value % 16 === 0 && EspMap.at(chip, value) === 'RAM');
+      // The bootloader has other things at the place of a TCB or a stack.
+      const begin = async () => {
+        const [{ at: place, kind: what }] = hunt.places;
+        await arm(found, elf, place, { entry: ['task', 'return'].includes(what) ? addressOf(symbols, 'call_start_cpu0') : null });
+        found.search.hunt = hunt;
+      };
       if (start) {
         const fits = await compare(found);
         if (fits === false) throw refuse('Another build is on the chip. Flash the one of this ELF file, then search again.');
         if (!fits) throw refuse('Nobody can say yet whether this ELF file is that of the app on the chip. Let the app run for a moment, then search again.');
         await romOf(found);
-        await arm(found, elf, at);
-        found.search.hunt = hunt;
+        await begin();
       }
       const twice = kind === 'twice';
+      const last = twice || kind === 'return'; // Only the end of the app shows which write counts.
       const { writes, stopped, hit } = await apart(found, () => follow(found, at, async ({ pc, was, now }, word) => {
         if (was === now) return false;
+        if (kind === 'task') return sound(was) && !sound(now) && !allocates(found, pc);
+        if (kind === 'return') return now === wrong;
         if (kind === 'list') return allocates(found, pc) && !await linked(now, control, word);
         if (twice) return now & 1 && !(was & 1);
         // Links are only there while the block is free, and the size in front of them says that.
@@ -558,8 +601,7 @@ function createEsp(place) {
       // Goes on with another place, from the start of the app again. The page shows it if its block is known.
       const next = async (places) => {
         hunt.places = places;
-        await arm(found, elf, places[0].at);
-        found.search.hunt = hunt;
+        await begin();
         return { writes, state: found.state, ...(places[0].block && { damage: places[0] }) };
       };
       const finish = async (by) => {
@@ -574,8 +616,13 @@ function createEsp(place) {
       if (hit) {
         const memory = await found.memory(at);
         // Only the last ones before the crash count, so the others need no names.
-        if (twice) hunt.frees = [{ hit, memory }, ...hunt.frees].slice(0, 3);
-        else {
+        if (last) hunt.frees = [{ hit, memory }, ...hunt.frees].slice(0, 3);
+        else if (kind === 'task') {
+          const more = await read(memory);
+          const by = inApp(found, memory, more) && await callsAt(found, hit, memory, more);
+          // FreeRTOS clears a TCB before it makes a new task there.
+          if (by && !by.calls.some((one) => /\/freertos\/.*\/tasks\.c:/.test(one))) return finish({ ...by, of: hunt.of });
+        } else {
           // Once the app runs, the layout of its heaps stays the same.
           const more = hunt.more ?? await read(memory);
           const before = { ...memory, ram: Buffer.from(memory.ram) };
@@ -590,12 +637,14 @@ function createEsp(place) {
         }
       }
       if (!stopped) return { writes, state: found.state };
-      if (!twice && others.length) {
+      if (!last && others.length) {
         await disarm(found);
         return next(others);
       }
-      const [by, ...earlier] = await Promise.all(hunt.frees.map(async (one) => callsAt(found, one.hit, one.memory, await read(one.memory))));
-      return finish(by && { ...by, earlier });
+      const [by, ...earlier] = await Promise.all((twice ? hunt.frees : hunt.frees.slice(0, 1)).map(async (one) => callsAt(found, one.hit, one.memory, await read(one.memory))));
+      // The call behind the overwritten address is lost.
+      if (by && !twice) by.calls = by.calls.filter((one) => !one.startsWith('0x'));
+      return finish(by && { ...by, ...(twice ? { earlier } : { of: hunt.of }) });
     }),
 
     // The heaps of a halted app, with every block and who points to it.

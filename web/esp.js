@@ -1854,13 +1854,13 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   let crashed = null;
   let hunting = false; // Whether the code that damaged the heap is still wanted.
   // The app runs again until it does the same damage. Each call to the server is one short piece of that.
-  async function findWriter() {
+  async function findWriter(of) {
     let writes = 0;
     let answer = null;
     hunting = true;
     $('crash-stop').hidden = false;
     try {
-      for (let given = { start: true, saved: crashed.search }; hunting && !answer?.by && !answer?.stopped; given = {}) {
+      for (let given = { start: true, saved: crashed.search, of }; hunting && !answer?.by && !answer?.stopped; given = {}) {
         sayCrash(`The app runs again. ${count(writes, 'write')} to that place so far.`);
         answer = await ask('writer', { id: session.id, ...given });
         writes += answer.writes;
@@ -1887,7 +1887,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   }
   // Looks for who damaged the heap of a core dump file, on a board with the same build.
   async function searchOn(board) {
-    const [report, { app }] = [crashed, field];
+    const [report, { app, of }] = [crashed, field];
     putBack();
     try {
       await connect({ board, elf: app });
@@ -1895,12 +1895,13 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       drawCrash(report);
     }
     tab('crash');
-    return findWriter();
+    return findWriter(of);
   }
   $('crash-stop').addEventListener('click', () => { hunting = false; });
   $('crash-found').addEventListener('click', (event) => {
     const { writer, heap } = event.target.closest('button')?.dataset ?? {};
-    if (writer) during(() => (field ? findBoards($('crash-boards')) : findWriter()));
+    if (writer && field) field.of = writer;
+    if (writer) during(() => (field ? findBoards($('crash-boards')) : findWriter(writer)));
     if (heap) {
       tab('memory');
       viewMemory('heap');
