@@ -30,6 +30,7 @@
   let others = []; // The recordings that can be drawn beside it.
   let aside = null; // What the page had before a saved session took its place.
   let told = null; // The recording that the words above the timeline are about.
+  let field = null; // The bytes of a core dump that came as a file.
   let chosen = null; // One group, access or transfer.
   let busy = false;
   let seen = null; // The registers and the code at the last halt.
@@ -44,11 +45,13 @@
     let response;
     let answer;
     try {
+      // Nothing is sent to a host on the internet, not even to find out that it cannot answer.
+      if (!['127.0.0.1', 'localhost'].includes(location.hostname)) throw new Error();
       response = await LabKey.post(`/api/esp/${name}${path}`, value instanceof Uint8Array ? value : JSON.stringify(value));
       // A host that only has the files of the page, such as github.io, answers with a page of its own.
       answer = await response.json();
     } catch {
-      throw new Error('A board needs the server of ESP Debug Lab on this computer. Start it with node server/server.js and open the link that it prints.');
+      throw new Error('This needs the server of ESP Debug Lab on this computer. Start it with node server/server.js and open the link that it prints.');
     }
     // Without a session, report() explains the errors, and the console of the next one is free of them.
     if (!response.ok && !$('session').hidden) terminal.log(answer.log ?? []);
@@ -77,7 +80,7 @@
     $('crash-now').disabled = $('uart-crash').disabled = busy || !session;
     $('again').textContent = session ? 'Restart session' : 'Start session';
     if (last) $('close').textContent = session ? 'End session' : 'Main menu';
-    $('elf').hidden = !session;
+    $('elf').hidden = !session && !field;
     $('fit').hidden = !session || fits === undefined;
     for (const id of ['fill', 'line']) $(id).disabled = !session;
     for (const one of $('level').querySelectorAll('button')) one.disabled = busy || !session;
@@ -98,7 +101,7 @@
     $('changes-stop').disabled = !following;
     $('heap-read').disabled = busy || !halted();
     for (const button of $('boards').querySelectorAll('button')) button.disabled = busy;
-    const [kind, words] = document.body.dataset.file ? ['', { recording: 'Recording', session: 'Saved session', log: 'Log' }[document.body.dataset.file]] : !state ? ['', last ? 'Session ended' : ''] : state.running ? ['running', 'Running'] : state.name === 'halted' ? ['stop', state.core === null || state.core === undefined ? 'Halted' : `Halted, core ${state.core}`] : ['waiting', String(state.name).replace(/^./, (first) => first.toUpperCase())];
+    const [kind, words] = document.body.dataset.file ? ['', { recording: 'Recording', session: 'Saved session', log: 'Log', 'core dump': 'Core dump' }[document.body.dataset.file]] : !state ? ['', last ? 'Session ended' : ''] : state.running ? ['running', 'Running'] : state.name === 'halted' ? ['stop', state.core === null || state.core === undefined ? 'Halted' : `Halted, core ${state.core}`] : ['waiting', String(state.name).replace(/^./, (first) => first.toUpperCase())];
     $('status').className = kind;
     $('status').textContent = words;
     $('status').title = kind === 'stop' ? `Halted at ${hex(state.pc)}` : '';
@@ -1778,6 +1781,9 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       button.tabIndex = on ? 0 : -1;
       $(button.dataset.tab).hidden = !on;
     }
+    // The code of a crash could not be scrolled while its tab was hidden.
+    const listing = document.querySelector('#crash-tasks .listing');
+    if (name === 'crash' && listing?.scrollTop === 0) DebugHart.centre(listing);
     if (jtag) {
       for (const button of document.querySelectorAll('[data-jtag]')) {
         const on = button.dataset.jtag === name;
@@ -1889,11 +1895,12 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       readHeap(Number(heap));
     }
     // It is the very file that the explanation comes from, as an ELF file for GDB and esp-coredump.
-    if (event.target.closest('[data-core]')) save(new Blob([crashed.core]), `${$('name').textContent.toLowerCase()}-coredump-${crashed.from === 'chip' ? 'chip' : 'uart'}.elf`);
+    if (event.target.closest('[data-core]')) save(new Blob([crashed.core]), `${$('name').textContent.toLowerCase()}-coredump-${crashed.from === 'dump' ? 'uart' : crashed.from}.elf`);
   });
   function drawCrash(value) {
     crashed = value;
     $('crash-found').innerHTML = Crash.draw(crashed, Boolean(session), EspMap.traces(session?.target));
+    Crash.look($('crash-tasks'), crashed ?? {});
   }
   $('crash-now').addEventListener('click', () => during(async () => {
     tab('crash');
@@ -1918,7 +1925,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   function sayCrash(text = 'From the core dump in the UART console, or else from the halted chip, with the tools of ESP-IDF.', bad = false) {
     $('crash-how').textContent = text;
     $('crash-how').classList.toggle('bad', bad);
-    $('crash-elf').hidden = !(bad && (fits === undefined || fits === false));
+    $('crash-elf').hidden = field ? crashed !== null : !(bad && (fits === undefined || fits === false));
   }
   sayCrash();
 
@@ -2109,7 +2116,10 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     stop();
     putBack();
     last = shown = second = null;
+    field = null;
     delete document.body.dataset.file;
+    document.body.removeAttribute('data-bare');
+    $('tab-jtag').hidden = false;
     $('origin').hidden = true;
     $('help').hidden = false;
     $('session').hidden = $('logbook').hidden = $('program').hidden = true;
@@ -2143,8 +2153,11 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   // What the page shows, a chip or a file, which is a recording or a log. A file has no commands
   // and no registers.
   const origin = $('origin').textContent;
-  function present(file) {
+  function present(file, bare = false) {
     const log = file === 'log';
+    field = null;
+    document.body.toggleAttribute('data-bare', bare);
+    $('tab-jtag').hidden = bare;
     $('start').hidden = true;
     $('session').hidden = log;
     $('logbook').hidden = !log;
@@ -2183,7 +2196,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   const live = () => done.filter(({ kind }) => kind !== 'capture');
   $('keep').addEventListener('toggle', () => {
     const { log } = terminal.contents();
-    $('keep-what').textContent = `The file will have ${count(live().length, 'recording')}, the telnet console, ${count(log.length, 'line')} of OpenOCD and ${count(uart.contents().length, 'line')} of the UART console${traced ? ', the last hardware trace' : ''}${profiled ? ', the last profile' : ''}${counted?.samples.length ? ', the samples of the cache counters' : ''}${spots?.list.length ? ', the hotspots' : ''}${watched?.samples.length ? ', the values of the live variables, which can be private' : ''}${changed ? ', who changes the variable' : ''}${heaped ? ', the heap with the RAM of the chip, which can hold passwords' : ''}. That is everything the page still has.`;
+    $('keep-what').textContent = field ? 'The file will have the explanation, the code of the calls and the core dump itself, which holds memory of the device.' : `The file will have ${count(live().length, 'recording')}, the telnet console, ${count(log.length, 'line')} of OpenOCD and ${count(uart.contents().length, 'line')} of the UART console${traced ? ', the last hardware trace' : ''}${profiled ? ', the last profile' : ''}${counted?.samples.length ? ', the samples of the cache counters' : ''}${spots?.list.length ? ', the hotspots' : ''}${watched?.samples.length ? ', the values of the live variables, which can be private' : ''}${changed ? ', who changes the variable' : ''}${heaped ? ', the heap with the RAM of the chip, which can hold passwords' : ''}. That is everything the page still has.`;
   });
   $('keep-now').addEventListener('click', () => during(async () => {
     const now = new Date();
@@ -2224,6 +2237,49 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     replace(old);
   }
 
+  // What a file shows takes the place of what the page has, which comes back when the file is closed.
+  function setAside() {
+    putBack();
+    uart.stop();
+    aside = { recordings: done, ...terminal.contents(), uart: uart.contents(), crash: crashed, trace: traced, profile: profiled, cache: counted, spots, variables: watched, heap: heaped, changes: changed };
+    ExplainView.forget();
+  }
+
+  // A core dump from a file. It is explained as soon as the ELF file of its app is there.
+  function openDump(bytes, file) {
+    setAside();
+    present('core dump', true);
+    replace({ recordings: [], lines: [], log: [], uart: [], crash: null });
+    field = bytes;
+    $('name').textContent = file.name;
+    $('elf-name').textContent = 'Add an ELF file';
+    document.title = `${file.name}, core dump`;
+    $('happened').innerHTML = headline('Core dump', '', [null, `${escape(file.name)}. Nothing is connected.`]);
+    $('next').innerHTML = headline('Next', '', [null, 'Add the ELF file of the app that made it. It must be from the same build.']);
+    $('tab-crash').hidden = false;
+    sayCrash('Without the ELF file of the app nobody knows which code crashed.');
+    drawButtons();
+    tab('crash');
+  }
+
+  async function explainDump(file) {
+    drawCrash(null);
+    $('keep').hidden = true;
+    $('elf-name').textContent = file.name;
+    sayCrash('Looking at the crash. This can take some seconds.');
+    try {
+      const { core, chip, place, ...found } = await ask('dump', new Uint8Array(await new Blob([field, file]).arrayBuffer()), `?size=${field.length}&name=${encodeURIComponent(file.name)}`);
+      drawCrash({ ...found, core: bytesOf(core) });
+      $('name').textContent = chip.toUpperCase().replace(/^ESP32(?=.)/, 'ESP32-');
+      $('next').innerHTML = '';
+      $('keep').hidden = false;
+      sayCrash('');
+      await Recent.keep('application', file, place);
+    } catch (error) {
+      sayCrash(error.message, true);
+    }
+  }
+
   async function openSession(content, file) {
     const { about, recordings, others: unknown } = content;
     // All of it is worked out before the page changes, since a damaged file can still fail here.
@@ -2232,11 +2288,9 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     } catch {
       throw new Error('This session file is damaged.');
     }
-    putBack();
-    uart.stop();
-    aside = { recordings: done, ...terminal.contents(), uart: uart.contents(), crash: crashed, trace: traced, profile: profiled, cache: counted, spots, variables: watched, heap: heaped, changes: changed };
-    ExplainView.forget();
-    present('session');
+    setAside();
+    const bare = recordings.length === 0;
+    present('session', bare);
     replace(content);
     $('tab-trace').hidden = !traced && !profiled;
     $('tab-crash').hidden = !crashed;
@@ -2251,7 +2305,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     // The last failure is what most people look for.
     const last = recordings.findLast((one) => one.failed) ?? recordings.at(-1);
     try {
-      show(last);
+      if (last) show(last);
     } catch {
       leave();
       throw new Error('This session file is damaged.');
@@ -2259,9 +2313,9 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     told = last;
     const saved = new Date(about.saved);
     $('happened').innerHTML = headline('Session', '', [null, `${escape(file.name)}${Number.isNaN(saved.getTime()) ? '' : `, saved on ${saved.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`}${about.openocd ? ` with OpenOCD ${escape(about.openocd)}` : ''}. Nothing is connected.${unknown.length ? ` It also holds ${escape(unknown.join(', '))}, which this page cannot show.` : ''}`]);
-    $('next').innerHTML = last.failed ? headline('Why', '', [last.command, reason(last)]) : headline('Cost', '', [last.command, escape(verdict(last))]);
+    $('next').innerHTML = bare ? '' : last.failed ? headline('Why', '', [last.command, reason(last)]) : headline('Cost', '', [last.command, escape(verdict(last))]);
     drawButtons();
-    tab('detail');
+    tab(bare ? 'crash' : 'detail');
   }
 
   const showLog = LogView();
@@ -2280,9 +2334,19 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       } finally {
         say('');
       }
-      return;
+      return undefined;
     }
     if (!await isCapture(file)) {
+      const dump = file.size > 32 << 20 ? null : Crash.dumpOf(new Uint8Array(await file.arrayBuffer()));
+      if (dump === 'app') {
+        if (field) return explainDump(file);
+        throw new Error('This is the ELF file of an app. Connect a board or open a core dump first, then add this file.');
+      }
+      if (dump) {
+        openDump(dump, file);
+        await Recent.keep('recording', file);
+        return undefined;
+      }
       if (file.size > 400 << 20) throw new Error('The log is larger than 400 MB.');
       say(`Reading ${file.name}…`);
       try {
@@ -2294,7 +2358,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       } finally {
         say('');
       }
-      return;
+      return undefined;
     }
     const worker = new Worker('esp-worker.js');
     try {
@@ -2319,6 +2383,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       worker.terminate();
       say('');
     }
+    return undefined;
   });
   // The first eight bytes say what a dropped file is, whatever its name.
   const isCapture = async (file) => String.fromCharCode(...new Uint8Array(await file.slice(0, 8).arrayBuffer())) === '\x89OUJT\r\n\x1a';
@@ -2327,7 +2392,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       openFile($(id).files[0]);
       $(id).value = '';
     });
-    Recent.attach($(id), { kind: 'recording', types: [{ description: 'Recordings, saved sessions and logs', accept: { 'application/octet-stream': ['.oujt'], 'application/zip': ['.zip'], 'text/plain': ['.log', '.txt'] } }], open: ([file]) => openFile(file), report });
+    Recent.attach($(id), { kind: 'recording', types: [{ description: 'Recordings, saved sessions, core dumps and logs', accept: { 'application/octet-stream': ['.oujt', '.elf', '.bin', '.b64', '.core', '.dmp'], 'application/zip': ['.zip'], 'text/plain': ['.log', '.txt'] } }], open: ([file]) => openFile(file), report });
   }
 
   // Says beside the name of the ELF file whether it is that of the app on the chip.
@@ -2350,13 +2415,15 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     sayCrash();
     return answer.place;
   }
-  const useFile = (file) => file && session && during(async () => {
+  const useFile = (file) => file && (session || field) && during(async () => {
     if (file.size > 32 << 20) throw new Error('The file is larger than 32 MB.');
+    if (field) return explainDump(file);
     const place = await sendFile(file);
     last.elf = file;
     await Recent.keep('application', file, place);
     if (!state.running) await inspect();
     drawChip();
+    return undefined;
   });
   $('file').addEventListener('change', () => {
     useFile($('file').files[0]);

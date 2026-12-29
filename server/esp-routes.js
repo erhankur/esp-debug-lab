@@ -3,6 +3,7 @@
 'use strict';
 const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { Esp, find, installed } = require('./esp.js');
 const EspMap = require('../web/esp-map.js');
@@ -10,13 +11,13 @@ const CacheCounters = require('../web/cache-counters.js');
 const { CacheMonitor } = require('./cache.js');
 const VariableView = require('../web/variable-view.js');
 const { VariableMonitor, choose, valueOf, variableOf, withFields } = require('./variables.js');
-const { coreOf, ramCore, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
+const { chipOf, coreOf, ramCore, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
 const { damageOf, findOwners, freedTwice, linked, readHeaps, spoils } = require('./heap.js');
 const { follow, leave, watch, words } = require('./writer.js');
 const { readRom } = require('./rom.js');
 const { countCalls, entered, rank, takeSuspects } = require('./hotspots.js');
 const { readFunctions, readProfile, readTrace } = require('./trace.js');
-const { addressOf, codeInRam, placeOf, readFunction, readSymbols } = require('./program.js');
+const { addressOf, codeInRam, placeOf, readCalls, readFunction, readSymbols } = require('./program.js');
 
 const idle = 15 * 60 * 1000;
 const atOnce = 4;
@@ -181,6 +182,12 @@ function createEsp(place) {
     return started || memory.sps.some((sp) => own.some(([from, to]) => sp >= from && sp <= to)) ? readHeaps(memory, list.address, layout) : null;
   }
 
+  // What the tool says about a core dump, with the code of all calls in it.
+  async function explain(dump, symbols) {
+    const { calls, ...report } = await readDump(dump);
+    return { ...report, functions: await readCalls(dump.elf, symbols, report.tasks) };
+  }
+
   // The damage of the heap, or null. `twice` is the stack pointer of a crash that says that a block was
   // freed twice. A crash is explained without the damage too.
   async function damaged(found, memory, core, more, twice) {
@@ -338,6 +345,27 @@ function createEsp(place) {
       return { address, size: await found.measure(address) };
     },
 
+    // Why an app crashed whose core dump came as a file. It needs no chip and no session. The first `size`
+    // bytes are the core dump, and the ELF file of the app follows.
+    async dump({ size, name, bytes }) {
+      if (!Number.isInteger(size) || size < 64 || size >= bytes.length) throw refuse('The request is not valid.');
+      const [core, app] = [bytes.subarray(0, size), bytes.subarray(size)];
+      const chip = chipOf(core);
+      if (!chip) throw refuse('This core dump does not name a RISC-V chip that ESP Debug Lab knows. Xtensa chips such as the ESP32 and the ESP32-S3 are not supported yet.');
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'esp-debug-lab-dump-'));
+      try {
+        const elf = path.join(folder, 'app.elf');
+        fs.writeFileSync(elf, app);
+        const symbols = await readSymbols(elf);
+        if (symbols.length === 0) throw refuse('This file has no symbols. Choose the ELF file of the application, not the .bin.');
+        const file = core.readUInt32BE(0) === 0x7f454c46 ? { core } : { dump: core, kind: 'raw' };
+        const [report, place] = await Promise.all([explain({ folder, elf, chip, ...file }, symbols), placeOf(elf, String(name ?? ''), app)]);
+        return { from: 'file', chip, place, ...report };
+      } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
+    },
+
     // Why the app crashed. The core dump that the app printed is the best, and the page brings it.
     // Without one a chip that stands still in the crash is read, and last come the printed registers.
     // `old` says that nobody listens to the port now, so the dump can be that of an earlier crash.
@@ -347,8 +375,7 @@ function createEsp(place) {
       stayAwake();
       const { elf, folder, symbols, hash, target: chip } = found;
       const app = typeof dump === 'string' && /^[A-Za-z0-9+/=\n]+$/.test(dump) ? async () => {
-        const { calls, ...report } = await readDump({ folder, elf, chip, dump });
-        return { from: 'dump', ...report };
+        return { from: 'dump', ...await explain({ folder, elf, chip, dump }, symbols) };
       } : null;
       if (app && !old) return app();
       // With the file of another build the crash would be looked for in the wrong place of the RAM.
@@ -360,7 +387,7 @@ function createEsp(place) {
         const more = await readTasks({ folder, elf, chip, core: coreOf(halted, symbols, hash).core, fuses: halted.fuses });
         const { core, left } = coreOf(halted, symbols, hash, trace, more);
         const memory = { ...halted, sps: halted.live.map((one) => one?.readUInt32LE(8) ?? null) };
-        const { calls, ...report } = await readDump({ folder, elf, chip, core });
+        const report = await explain({ folder, elf, chip, core }, symbols);
         const twice = /block already marked as free|multi_heap_free multi_heap_poisoning\.c:\d+ \(head != NULL\)/.test(report.text) ? halted.ram.readUInt32LE(halted.frame - halted.address + 8) : null;
         const damage = await damaged(found, memory, core, more, twice);
         found.damage = damage;

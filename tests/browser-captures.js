@@ -10,7 +10,10 @@ const path = require('node:path');
 const drive = require('./chrome.js');
 const { createServer } = require('../server/server.js');
 
-const server = createServer();
+const { ramCore } = require('../server/crash.js');
+const makeElf = require('./esp/elf.js');
+
+const server = createServer({ key: 'test' });
 const synthetic = (name) => path.join(__dirname, 'esp', 'captures', `${name}.oujt`);
 
 drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot }) => {
@@ -30,7 +33,7 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   const chosen = () => run('document.querySelector("#tree .leaf.chosen")?.textContent');
   await size(1440);
   await theme('light');
-  await visit(`http://127.0.0.1:${server.address().port}/`);
+  await visit(`http://127.0.0.1:${server.address().port}/#key=test`);
 
   // What cannot be read is refused, and the start page stays.
   await open(synthetic('newer-major'), 'capture');
@@ -283,4 +286,51 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   await click('#close');
   assert.equal(await run('document.getElementById("start").hidden'), false);
   await shoot('capture-start', false);
+
+  // A core dump from a file waits for the ELF file of its app, and needs no chip.
+  const place = fs.mkdtempSync(path.join(os.tmpdir(), 'esp-debug-lab-files-'));
+  try {
+    process.env.ESP_DEBUG_LAB_PYTHON = path.join(__dirname, 'esp', 'idf-python.js');
+    const file = (name, content) => {
+      fs.writeFileSync(path.join(place, name), content);
+      return path.join(place, name);
+    };
+    const app = file('app.elf', makeElf('app_main', 0x40800dbc, Array(4).fill([0x01, 0xa0]).flat()));
+    const dump = file('field.elf', ramCore({ chip: 'esp32c5', ram: Buffer.alloc(64), address: 0x40803100 }));
+    await open(app, 'capture');
+    assert.match(await text('problem'), /open a core dump first/);
+    await open(dump, 'capture');
+    assert.deepEqual([await text('problem'), await text('name'), await text('crash-found')], ['', 'field.elf', '']);
+    assert.match(await text('next'), /Add the ELF file/);
+    assert.deepEqual(await run('[...document.querySelectorAll("[data-tab]")].filter((one) => one.getClientRects().length).map((one) => one.dataset.tab)'), ['crash']);
+    await shoot('dump-open', false);
+    await open(app, 'file');
+    assert.deepEqual([await text('problem'), await text('name')], ['', 'ESP32-C5']);
+    const seen = async () => {
+      assert.match(await text('crash-found'), /The app crashed\..*From the core dump file, by esp-coredump/s);
+      assert.deepEqual(await run('[...document.querySelectorAll("#crash-tasks option")].map((one) => one.textContent)'), ['<b>main</b>, crashed', 'IDLE']);
+      assert.match(await run('document.querySelector("#crash-tasks .now").textContent'), /40800dbe/);
+      assert.match(await run('document.querySelector("#crash-tasks .registers").textContent'), /pc0x40800dbe/);
+      await click('#crash-tasks [data-frame="1"]');
+      assert.match(await run('document.querySelector("#crash-tasks .listing").textContent'), /has no code at 0x00000004/);
+      await run('{ const tasks = document.querySelector("#crash-tasks select"); tasks.value = 1; tasks.dispatchEvent(new Event("change")); }');
+      assert.match(await run('document.querySelector("#crash-tasks .listing").textContent'), /calls of this task are not known/);
+    };
+    await seen();
+    await shoot('dump', false);
+    // It is saved as a session, which shows the same without the server and the ELF file.
+    await run('HTMLAnchorElement.prototype.click = function () { fetch(this.href).then((one) => one.blob()).then((blob) => { window.saved = new File([blob], this.download); }); }');
+    await click('#keep-now');
+    await until('window.saved', 'no file came');
+    await run('{ const given = new DataTransfer(); given.items.add(window.saved); const input = document.getElementById("more"); input.files = given.files; document.body.dataset.busy = "asked"; input.dispatchEvent(new Event("change")); }');
+    await until('document.body.dataset.busy === undefined', 'the saved core dump did not open');
+    assert.deepEqual([await text('problem'), await text('origin')], ['', 'A saved session']);
+    await seen();
+    await shoot('dump-saved', false);
+    await click('#close');
+    assert.deepEqual(await run('[document.getElementById("start").hidden, document.body.hasAttribute("data-bare")]'), [false, false]);
+  } finally {
+    delete process.env.ESP_DEBUG_LAB_PYTHON;
+    fs.rmSync(place, { recursive: true, force: true });
+  }
 });

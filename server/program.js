@@ -138,6 +138,44 @@ async function readFunction(elf, symbols, address) {
   return { name: symbol.name, address: symbol.address, code, sources: await Promise.all(files.map(readSource)) };
 }
 
+// The code of all these calls, as functions with only the source lines that they need. Each call gets the
+// address of its function as `code`, and `at` for the instruction. The callers have a return address, so
+// they stand one instruction before it. A call without `at` has code that is too much for the page.
+async function readCalls(elf, symbols, tasks) {
+  const most = 60; // Functions. A crash with more has the same ones of FreeRTOS again and again.
+  const wanted = new Map();
+  for (const { frames } of tasks) {
+    for (const [index, frame] of frames.entries()) {
+      const near = frame.pc - (index ? 1 : 0);
+      const symbol = symbols.findLast((one) => one.address <= near && near < one.address + one.size);
+      if (!symbol) continue;
+      frame.code = symbol.address;
+      if (!wanted.has(symbol.address) && wanted.size === most) continue;
+      wanted.set(symbol.address, [...wanted.get(symbol.address) ?? [], { frame, near }]);
+    }
+  }
+  const functions = [];
+  const all = [...wanted];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let next = all.shift(); next; next = all.shift()) {
+      const [address, calls] = next;
+      const found = await readFunction(elf, symbols, address).catch(() => null);
+      if (!found) continue;
+      for (const { frame, near } of calls) {
+        const at = found.code.findLast((one) => one.address <= near);
+        if (near < at.address + at.word.length / 2) frame.at = at.address;
+      }
+      const needed = (file) => new Set(found.code.filter((one) => one.file === file && one.line).flatMap(({ line }) => [line - 3, line - 2, line - 1, line]));
+      functions.push({ ...found, sources: found.sources.map((one) => {
+        if (one.text === undefined) return one;
+        const lines = needed(one.file);
+        return { ...one, text: one.text.split('\n').map((text, index) => (lines.has(index + 1) ? text : '')).join('\n').trimEnd() };
+      }) });
+    }
+  }));
+  return functions;
+}
+
 // The instruction in each word, or null if objdump has no name for it. The words need not
 // belong together, so each stands apart from the next. A word can also hold two short ones.
 async function readInstructions(words) {
@@ -182,4 +220,4 @@ function instructionText(row, address) {
   });
 }
 
-module.exports = { addressOf, codeInRam, placeOf, readInstructions, readFunction, readSymbols, parseListing, readSource };
+module.exports = { addressOf, codeInRam, placeOf, readCalls, readInstructions, readFunction, readSymbols, parseListing, readSource };

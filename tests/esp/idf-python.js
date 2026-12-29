@@ -23,7 +23,8 @@ if (options[0].endsWith('tasks.py')) {
     process.exit();
   }
   console.error('NOTE: this is for nobody');
-  const report = { trace: core.includes('ESP_RISCV_TRACE') ? { status: 'decoded', cores: [{ crashed: true, anchor: 'match' }] } : null };
+  const tasks = [{ name: '<b>main</b>', crashed: true, registers: { pc: '0x40800dbe', mcause: 'not_available' }, frames: [{ pc: '0x40800dbe', function: 'app_main', file: 'main/main.c', line: 3 }, { pc: '0x00000004' }] }, { name: 'IDLE', tcb: '0x40803100', crashed: false, registers: {}, frames: [] }];
+  const report = { tasks, trace: core.includes('ESP_RISCV_TRACE') ? { status: 'decoded', cores: [{ crashed: true, anchor: 'match' }] } : null };
   fs.writeFileSync(options[options.indexOf('--json') + 1], JSON.stringify(report));
   if (options.includes('-s')) fs.writeFileSync(options[options.indexOf('-s') + 1], `ELF of ${core}`);
   // The pc is the first register of the first note.

@@ -387,14 +387,31 @@ test('a crash is explained from the halted chip, or else from what the app print
     const elf = makeElf('app_main', 0x40800dbc, code, null, {}, names);
     await fetch(`${base}/api/esp/elf?id=${id}&name=app.elf`, { method: 'POST', headers: { Origin: base, 'X-Lab-Key': 'test' }, body: elf });
     // A chip that runs is not looked at.
-    assert.deepEqual(await ask('crash', { id, dump }), { status: 200, from: 'dump', tool: 'esp-coredump', text: 'Crash: text 12\nCalled from:\n  app_main()', info: 'Tasks, <1> captured\nCore dump of 9 bytes in b64', core: Buffer.from(`ELF of ${dump}`).toString('base64'), trace: null }, 'both answers and the file come from the printed core dump');
+    const { tasks, functions, ...printedDump } = await ask('crash', { id, dump });
+    // Each call leads to its code, if the ELF file has it. Another value than a number is left out.
+    assert.deepEqual(tasks, [{ name: '<b>main</b>', crashed: true, registers: [{ name: 'pc', value: 0x40800dbe }], frames: [{ pc: 0x40800dbe, name: 'app_main', file: 'main/main.c', line: 3, code: 0x40800dbc, at: 0x40800dbe }, { pc: 4, name: null, file: null, line: null }] },
+      { name: 'IDLE', crashed: false, registers: [], frames: [] }]);
+    assert.deepEqual(functions.map((one) => [one.name, one.address, one.code.length]), [['app_main', 0x40800dbc, 8]]);
+    assert.deepEqual(printedDump, { status: 200, from: 'dump', tool: 'esp-coredump', text: 'Crash: text 12\nCalled from:\n  app_main()', info: 'Tasks, <1> captured\nCore dump of 9 bytes in b64', core: Buffer.from(`ELF of ${dump}`).toString('base64'), trace: null }, 'both answers and the file come from the printed core dump');
     await ask('command', { id, command: 'halt' });
     // The dump of the app comes before the halted chip, unless it can be an older one.
     assert.equal((await ask('crash', { id, dump })).from, 'dump');
-    const { core, info, ...halted } = await ask('crash', { id, dump, old: true });
+    const { core, info, tasks: [, idle], functions: [work], ...halted } = await ask('crash', { id, dump, old: true });
     assert.equal(info, `Tasks, <1> captured\nCore dump of ${Buffer.from(core, 'base64').length} bytes in elf`);
     assert.equal(Buffer.from(core, 'base64').toString('latin1', 0, 4), '\x7fELF');
     assert.deepEqual(halted, { status: 200, from: 'chip', tool: 'esp-coredump', text: 'Crash: <b>core</b> at 0x40800dbe\nCalled from:\n  app_main()', trace: 'none', left: null });
+    assert.deepEqual([idle.name, work.name], ['IDLE', 'app_main']);
+    // The same core dump from a file needs no session, and the chip stands in it.
+    const file = async (bytes, app = elf) => ask(`dump?size=${bytes.length}&name=app.elf`, Buffer.concat([bytes, app]));
+    const alone = Buffer.from(core, 'base64');
+    const opened = await file(alone);
+    assert.deepEqual([opened.from, opened.chip, opened.text, opened.core, opened.tasks[0].frames[0].code], ['file', 'esp32c5', halted.text, core, 0x40800dbc], opened.error);
+    const flash = Buffer.concat([Buffer.alloc(12), alone]);
+    flash.writeUInt32LE(23 * 65536 + 0x104, 4);
+    assert.match((await file(flash)).text, /^Crash: text/, 'the content of the flash goes to the tool as it is');
+    assert.match((await file(Buffer.alloc(100))).error, /Xtensa chips/);
+    assert.match((await ask('dump?size=100', Buffer.alloc(100))).error, /not valid/);
+    assert.deepEqual(fs.readdirSync(folder).filter((one) => one.startsWith('esp-debug-lab-dump-')), [], 'the files are gone');
     // The other tasks go along. One waits, one runs on the second core and one has its stack elsewhere.
     assert.equal(halted.left, null);
     const [crashed, waits, runs, far] = [0x3000, 0x3100, 0x3200, 0x3300].map((at) => base32 + at);
@@ -405,6 +422,8 @@ test('a crash is explained from the halted chip, or else from what the app print
     process.env.STAND_IN_TASKS = JSON.stringify({ tasks: [task(waits, base32 + 0x4000), task(crashed, base32 + frame), task(runs, base32 + 0x3000), task(far, 0x50000000)], total: 4, revision: 102 });
     const full = await ask('crash', { id });
     assert.equal(full.left, 1, full.error);
+    // The report has only the registers of the crashed task. The others come from the core dump.
+    assert.deepEqual(full.tasks[1].registers.slice(0, 2), [{ name: 'pc', value: 0x42001111 }, { name: 'ra', value: ram.readUInt32LE(0x4004) }]);
     const parts = notesOf(Buffer.from(full.core, 'base64'));
     assert.deepEqual(parts.filter((one) => one.name === 'CORE').map(({ content }) => [content.readUInt32LE(24), content.readUInt32LE(72)]), [[crashed, 0x40800dbe], [waits, 0x42001111], [runs, 0x42002222]]);
     assert.equal(parts.find((one) => one.name === 'ESP_CHIP_REV').content.readUInt32LE(0), 102);

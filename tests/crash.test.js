@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Crash = require('../web/crash.js');
-const { coreOf, traceOf } = require('../server/crash.js');
+const { chipOf, coreOf, ramCore, traceOf } = require('../server/crash.js');
 const { jump } = require('../server/rom.js');
 const { follow, watch } = require('../server/writer.js');
 
@@ -126,6 +126,33 @@ test('a task gets the registers that belong to it, or it counts as missing', () 
   assert.equal(made({ 0x120: 1, 0x130: 1 }).parts.includes(base + 0x2000), true);
   assert.throws(() => made({}, { core: 1, known: symbols.map((one) => ({ ...one, size: 4 })) }), /before its first task/);
   assert.equal(made({}, { trace: { note: Buffer.alloc(8), buffers: [{ address: base + 0x7000, size: 256 }] } }).parts[2], base + 0x7000, 'the trace says that its buffer is the third part');
+});
+
+test('a core dump is known in every form in which ESP-IDF gives it', () => {
+  const core = ramCore({ chip: 'esp32c5', ram: Buffer.alloc(64), address: 0x40800000 }, { revision: 102 });
+  const raw = Buffer.concat([Buffer.alloc(12), core, Buffer.alloc(100, 255)]);
+  raw.writeUInt32LE(23 * 65536 + 0x104, 4);
+  const lines = [raw.subarray(0, 12), raw.subarray(12, 65), raw.subarray(65)].map((one) => one.toString('base64')).join('\r\n');
+  const text = (one) => new TextEncoder().encode(one);
+  for (const [form, file, bytes] of [['ELF', core, core], ['flash', raw, raw], ['base64', text(lines), raw], ['base64 of all', text(raw.toString('base64')), raw],
+    ['log', text(`I (1) app: hello\n====== CORE DUMP START ======\n${lines}\n====== CORE DUMP END ======\nCPU halted.\n`), raw]]) {
+    const found = Buffer.from(Crash.dumpOf(new Uint8Array(file)));
+    assert.ok(found.equals(bytes), form);
+    assert.equal(chipOf(found), 'esp32c5', form);
+  }
+  // The form without an ELF file, of older versions of ESP-IDF.
+  const binary = Buffer.alloc(200, 255);
+  binary.writeUInt32LE(100, 0);
+  binary.writeUInt32LE(23 * 65536 + 3, 4);
+  assert.equal(Crash.dumpOf(binary), binary);
+  assert.equal(chipOf(binary), 'esp32c5');
+  const app = Buffer.from(core);
+  app[16] = 2;
+  assert.equal(Crash.dumpOf(app), 'app');
+  for (const other of ['', 'Info : 1 a log\n', 'QUJD', '=']) assert.equal(Crash.dumpOf(text(other)), null, other);
+  raw.writeUInt32LE(9 * 65536 + 0x104, 4);
+  assert.equal(chipOf(raw), null, 'the ESP32-S3 is an Xtensa chip');
+  assert.equal(chipOf(core.subarray(0, 200)), null);
 });
 
 test('damage of the heap comes before the crash, and names are only text', () => {

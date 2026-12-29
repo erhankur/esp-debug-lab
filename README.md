@@ -6,7 +6,7 @@
 
 ## Features
 
-- **Explain a crash**: the reason, the source line and the calls that led there.
+- **Explain a crash**: the reason, the source line and the calls that led there. Also from a core dump file of a device in the field, without a board.
 - **Find who damaged the heap**: the damaged block, and in many cases the line that wrote into it.
 - **See the heap**: every block, what it holds and who points to it.
 - **Watch variables live** while the app runs.
@@ -70,7 +70,7 @@
 | Cache monitor | the misses of the app, and in Hotspots the function `scan_log`, which causes most of them |
 | Crash | a null pointer in `draw_text()`, and the calls that led there |
 
-The page also opens your own saved sessions, recordings and OpenOCD logs. They stay on your computer.
+The page also opens your own saved sessions, recordings and OpenOCD logs. They stay on your computer. A core dump and its ELF file need the server below, and the result can be saved as a session that opens everywhere.
 
 ### With a board
 

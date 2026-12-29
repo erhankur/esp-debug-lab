@@ -12,6 +12,41 @@ const refuse = (message) => Object.assign(new Error(message), { status: 400 });
 
 // The numbers of the chips in a core dump, from esp_chip_info.h of ESP-IDF.
 const numbers = { esp32c3: 5, esp32c2: 12, esp32c6: 13, esp32h2: 16, esp32p4: 18, esp32c61: 20, esp32c5: 23, esp32h21: 25, esp32h4: 28, esp32s31: 32 };
+const versionNote = 'ESP_CORE_DUMP_INFO'; // The name of the note that has them.
+
+// The notes of a core dump, which is an ELF file. The file can come from anywhere, so nothing is read
+// behind its end.
+function* notesIn(core) {
+  if (core.length < 52 || core.readUInt32BE(0) !== 0x7f454c46) return;
+  const [table, count] = [core.readUInt32LE(28), core.readUInt16LE(44)];
+  for (let at = table; at < table + count * 32 && at + 32 <= core.length; at += 32) {
+    if (core.readUInt32LE(at) !== 4) continue;
+    const from = core.readUInt32LE(at + 4);
+    const notes = core.subarray(from, from + core.readUInt32LE(at + 16));
+    for (let place = 0; place + 12 <= notes.length;) {
+      const [name, size] = [notes.readUInt32LE(place), notes.readUInt32LE(place + 4)];
+      const content = place + 12 + name + (-name & 3);
+      // Some versions of ESP-IDF count the zeros that fill up the name.
+      yield { name: notes.toString('latin1', place + 12, place + 12 + name).replace(/\0+$/, ''), content: notes.subarray(content, content + size) };
+      place = content + size + (-size & 3);
+    }
+  }
+}
+
+// The chip that a core dump file is from, or null. The file is an ELF file or, as ESP-IDF writes it into
+// flash, has a small head in front of one. esp-coredump would look for a chip on the serial ports if the
+// file does not name it, so it is never asked without this.
+function chipOf(core) {
+  const isElf = core.length > 8 && core.readUInt32BE(0) === 0x7f454c46;
+  const about = isElf ? [...notesIn(core)].find((one) => one.name === versionNote)?.content : core.subarray(4);
+  if (!about || about.length < 4) return null;
+  return Object.keys(numbers).find((one) => numbers[one] === about.readUInt32LE(0) >>> 16) ?? null;
+}
+
+// The registers of each task by the address of the task. The report has only those of the crashed one.
+const order = ['pc', 'ra', 'sp', 'gp', 'tp', 't0', 't1', 't2', 's0', 's1', 'a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10', 's11', 't3', 't4', 't5', 't6'];
+const savedRegisters = (core) => new Map([...notesIn(core)].filter(({ name, content }) => name === 'CORE' && content.length >= 72 + order.length * 4)
+  .map(({ content }) => [content.readUInt32LE(24), order.map((name, index) => ({ name, value: content.readUInt32LE(72 + index * 4) }))]));
 
 const words = (...all) => {
   const bytes = Buffer.alloc(all.length * 4);
@@ -37,7 +72,7 @@ function makeCore({ chip, ram, address, tasks, parts, interrupts, hash, details,
   about.writeUInt32LE(numbers[chip] * 65536 + 0x0104, 0); // The version of this kind of file.
   about.write(hash, 4, 64);
   const notes = Buffer.concat([
-    ...tasks.map(status), note('ESP_CORE_DUMP_INFO', 8266, about),
+    ...tasks.map(status), note(versionNote, 8266, about),
     ...(revision === null ? [] : [note('ESP_CHIP_REV', 8266, words(revision))]),
     ...(details ? [note('ESP_PANIC_DETAILS', 679, Buffer.from(details))] : []),
     note('EXTRA_INFO', 677, words(tasks[0].task, interrupts)),
@@ -202,23 +237,25 @@ function run({ python, env }, options, { input = '', task = 'explain the crash',
   });
 }
 
-// What esp-coredump says about a core dump, which is a file or the text from a serial port. `info`
+// What esp-coredump says about a core dump, which is an ELF file as `core`, or as `dump` the text from a
+// serial port or, if `kind` says raw, the content of the flash. `info`
 // has the registers and the tasks, from the same core dump. `core` is that dump as an ELF file, which
-// the tool makes from the text of a serial port, in base64. `trace` is 'used' if the answer comes from a hardware trace
+// the tool makes from the others, in base64. `trace` is 'used' if the answer comes from a hardware trace
 // too, one that ends in this crash.
-async function readDump({ folder, elf, chip, core, dump }) {
+async function readDump({ folder, elf, chip, core, dump, kind = core ? 'elf' : 'b64' }) {
   const found = tools();
   if (found.version && newer(found.version, '1.18') < 0) throw refuse(`This needs esp-coredump 1.18 or newer, and the newest here is ${found.version}. Update it in the Python environment of ESP-IDF.`);
   const file = path.join(folder, `${randomUUID()}.core`);
   fs.writeFileSync(file, core ?? dump, { mode: 0o600 });
-  const ask = async (what, ...more) => (await run(found, ['-m', 'esp_coredump', '--chip', chip, what, ...more, '-t', core ? 'elf' : 'b64', '-c', file, elf])).replace(/^espcoredump\.py .*\n/, '').trim();
+  const ask = async (what, ...more) => (await run(found, ['-m', 'esp_coredump', '--chip', chip, what, ...more, '-t', kind, '-c', file, elf])).replace(/^espcoredump\.py .*\n/, '').trim();
   const report = `${file}.json`;
   const made = `${file}.elf`;
   try {
     // Without the second answer the first is still worth showing.
     const [text, info] = await Promise.allSettled([ask('analyze', '--json', report, ...(core ? [] : ['-s', made])), ask('info_corefile')]);
     if (text.status === 'rejected') throw text.reason;
-    return { tool: `esp-coredump${found.version ? ` ${found.version}` : ''}`, text: text.value, info: info.value ?? '', core: (core ?? fs.readFileSync(made)).toString('base64'), ...readReport(report) };
+    const whole = core ?? fs.readFileSync(made);
+    return { tool: `esp-coredump${found.version ? ` ${found.version}` : ''}`, text: text.value, info: info.value ?? '', core: whole.toString('base64'), ...readReport(report, whole) };
   } finally {
     for (const one of [file, report, made]) fs.rmSync(one, { force: true });
   }
@@ -253,17 +290,25 @@ async function ask({ folder, core, more = '' }, options) {
   }
 }
 
-// Whether the report used the hardware trace, and all calls of the crashed task, the innermost first.
-function readReport(file) {
+// Whether the report used the hardware trace, all calls of the crashed task, the innermost first, and the
+// registers and the calls of each task.
+function readReport(file, core) {
   try {
+    // ESP-IDF saves made up registers for a task whose stack is damaged.
+    const saved = savedRegisters(core);
     const { trace, tasks } = JSON.parse(fs.readFileSync(file, 'utf8'));
     const frames = tasks?.find((one) => one.crashed)?.frames ?? [];
     return {
       trace: trace?.status === 'decoded' && trace.cores.some((one) => one.crashed && one.anchor === 'match') ? 'used' : null,
       calls: frames.map((one) => `${one.function ?? one.pc}()${one.file ? ` at ${one.file}:${one.line}` : ''}`),
+      tasks: (tasks ?? []).map((one) => ({
+        name: String(one.name), crashed: Boolean(one.crashed),
+        registers: one.crashed ? Object.entries(one.registers ?? {}).flatMap(([name, value]) => (/^0x[0-9a-f]+$/.test(value) ? [{ name, value: Number(value) }] : [])) : one.stack?.status === 'damaged' ? [] : saved.get(Number(one.tcb)) ?? [],
+        frames: (one.frames ?? []).filter(({ pc }) => /^0x[0-9a-f]+$/.test(pc)).map(({ pc, function: name, file, line }) => ({ pc: Number(pc), name: name ?? null, file: file ?? null, line: line ?? null })),
+      })),
     };
   } catch {
-    return { trace: null, calls: [] };
+    return { trace: null, calls: [], tasks: [] };
   }
 }
 
@@ -276,4 +321,4 @@ async function readPanic({ elf, chip, panic }) {
   return { tool: 'esp-idf-panic-decoder', text: (await run(tools(), ['-c', decoder, elf, chip], { input: panic })).trim() };
 }
 
-module.exports = { coreOf, readBlocks, readDump, readPanic, ramCore, readTasks, romsOf, run, tools, traceOf };
+module.exports = { chipOf, coreOf, readBlocks, readDump, readPanic, ramCore, readTasks, romsOf, run, tools, traceOf };

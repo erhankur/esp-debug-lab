@@ -56,7 +56,7 @@ async function answer(request, url, esp) {
   if (request.method !== 'POST') throw new Refused('There is nothing here.', 404);
   if (url.pathname.startsWith('/api/esp/')) {
     const name = url.pathname.slice('/api/esp/'.length);
-    const sent = name === 'elf' ? { id: url.searchParams.get('id'), name: url.searchParams.get('name'), bytes: await body(request, maxElf) } : await json(request, name === 'crash' ? maxCrash : maxRequest);
+    const sent = name === 'dump' ? { size: Number(url.searchParams.get('size')), name: url.searchParams.get('name'), bytes: await body(request, maxCrash + maxElf) } : name === 'elf' ? { id: url.searchParams.get('id'), name: url.searchParams.get('name'), bytes: await body(request, maxElf) } : await json(request, name === 'crash' ? maxCrash : maxRequest);
     const result = await esp.answer(name, sent).catch((error) => { throw Object.assign(new Refused(error.message, error.status), { log: error.log }); });
     if (result) return result;
   }

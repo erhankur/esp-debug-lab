@@ -19,8 +19,9 @@ const SessionFile = {};
 
   const traceParts = ['about', 'calls', 'code'];
   const crashParts = ['from', 'tool', 'text', 'info', 'trace', 'left', 'damage', 'by'];
+  const codeParts = ['tasks', 'functions'];
   const profileParts = ['about', 'hot', 'problem'];
-  const paths = { commands: 'commands.json', log: 'openocd.log', uart: 'uart.jsonl', crash: 'crash.json', core: 'coredump.elf', raw: 'trace/001.esptrace', trace: 'trace/001.json', profile: 'trace/profile.json', flame: 'trace/profile.speedscope.json', cache: 'cache.json', spots: 'cache-hotspots.json', variables: 'variables.json', heap: 'heap.json', ram: 'heap-ram.bin', changes: 'changes.json' };
+  const paths = { commands: 'commands.json', log: 'openocd.log', uart: 'uart.jsonl', crash: 'crash.json', code: 'crash-code.json', core: 'coredump.elf', raw: 'trace/001.esptrace', trace: 'trace/001.json', profile: 'trace/profile.json', flame: 'trace/profile.speedscope.json', cache: 'cache.json', spots: 'cache-hotspots.json', variables: 'variables.json', heap: 'heap.json', ram: 'heap-ram.bin', changes: 'changes.json' };
   const spotsParts = ['about', 'list'];
   const spotParts = ['name', 'address', 'share', 'score', 'why', 'calls', 'fills', 'reads', 'code'];
   const variablesParts = ['target', 'symbols', 'cut', 'samples'];
@@ -41,6 +42,7 @@ const SessionFile = {};
       { kind: 'openocd-log', path: paths.log, content: log.map((one) => `${one}\n`).join('') },
       { kind: 'uart', path: paths.uart, content: uart.map((one) => `${JSON.stringify(one)}\n`).join('') },
       ...(crash ? [{ kind: 'crash', path: paths.crash, content: JSON.stringify(pick(crash, crashParts), null, 1) }] : []),
+      ...(crash?.tasks?.length ? [{ kind: 'crash-code', path: paths.code, content: JSON.stringify(pick(crash, codeParts)) }] : []),
       ...(crash?.core ? [{ kind: 'core-dump', path: paths.core, content: crash.core }] : []),
       // The trace itself is kept as OpenOCD wrote it, for `esp-riscv-trace`. The texts are for this page.
       ...(trace ? [{ kind: 'riscv-trace', path: paths.raw, content: trace.raw }, { kind: 'riscv-trace-text', path: paths.trace, content: JSON.stringify(pick(trace, [...traceParts, 'stats']), null, 1) }] : []),
@@ -173,6 +175,19 @@ const SessionFile = {};
   const isDamage = (one) => isObject(one) && has(one, { kind: (kind) => ['guard', 'size', 'head', 'link', 'list', 'twice'].includes(kind), at: isCount, text: maybe(isText),
     block: maybe((it) => isObject(it) && has(it, { address: isCount, size: maybe(isCount), name: maybe(isText), owner: maybe(isText) })) });
 
+  // The tasks of a crash and the code of their calls.
+  function checkCode(one) {
+    need(isObject(one));
+    const line = { file: maybe(isText), line: maybe(isCount) };
+    list(one.tasks, (it) => isObject(it) && isText(it.name) && isBool(it.crashed)
+      && Array.isArray(it.registers) && it.registers.every((each) => isObject(each) && has(each, { name: isText, value: upTo(0xffffffff) }))
+      && Array.isArray(it.frames) && it.frames.every((each) => isObject(each) && has(each, { pc: isCount, name: maybe(isText), code: maybe(isCount), at: maybe(isCount), ...line })));
+    list(one.functions, (it) => isObject(it) && isText(it.name) && isCount(it.address)
+      && Array.isArray(it.code) && it.code.length > 0 && it.code.every((each) => isObject(each) && has(each, { address: isCount, word: isText, text: isText, ...line }))
+      && Array.isArray(it.sources) && it.sources.every((each) => isObject(each) && has(each, { file: isText, name: isText, text: maybe(isText), problem: maybe(isText) })));
+    return pick(one, codeParts);
+  }
+
   function checkChanges(one) {
     need(isText(one.name) && [1, 2, 4].includes(one.size));
     const value = upTo(2 ** (8 * one.size) - 1);
@@ -234,7 +249,7 @@ const SessionFile = {};
     need(isObject(about) && ['chip', 'openocd', 'saved'].every((key) => isText(about[key])));
     list(files, (one) => isObject(one) && isText(one.kind) && isText(one.path));
     need(new Set(files.map(({ path }) => path)).size === files.length);
-    const known = { commands: [], 'openocd-log': [], uart: [], crash: [], 'core-dump': [], 'riscv-trace': [], 'riscv-trace-text': [], 'riscv-trace-profile': [], speedscope: [], 'cache-counters': [], 'cache-hotspots': [], variables: [], heap: [], 'heap-ram': [], changes: [], traffic: [] };
+    const known = { commands: [], 'openocd-log': [], uart: [], crash: [], 'crash-code': [], 'core-dump': [], 'riscv-trace': [], 'riscv-trace-text': [], 'riscv-trace-profile': [], speedscope: [], 'cache-counters': [], 'cache-hotspots': [], variables: [], heap: [], 'heap-ram': [], changes: [], traffic: [] };
     const others = files.filter(({ kind }) => !Object.hasOwn(known, kind)).map(({ path }) => path);
     for (const { kind, path } of files) if (Object.hasOwn(known, kind)) known[kind].push([path, await load(path, /^(riscv-trace|core-dump|heap-ram)$/.test(kind))]);
     const linesOf = (kind) => known[kind].flatMap(([, text]) => text.split('\n').slice(0, text === '' || text.endsWith('\n') ? -1 : undefined));
@@ -250,7 +265,9 @@ const SessionFile = {};
     };
     const core = only('core-dump');
     need(core === undefined || said !== null);
-    const crash = said && { ...pick(said, crashParts), ...(core && { core }) };
+    const code = only('crash-code');
+    need(code === undefined || said !== null);
+    const crash = said && { ...pick(said, crashParts), ...(core && { core }), ...(code !== undefined && checkCode(parse(code))) };
     const [raw, text, words, flame] = ['riscv-trace', 'riscv-trace-text', 'riscv-trace-profile', 'speedscope'].map(only);
     need((raw === undefined) === (text === undefined) && (words === undefined) === (flame === undefined));
     const counts = only('cache-counters');
@@ -294,7 +311,7 @@ const SessionFile = {};
       profile = { ...pick(one, profileParts), flame: parse(flame) };
       checkFlame(profile.flame);
     }
-    need(known.traffic.length > 0);
+    need(known.traffic.length > 0 || said !== null);
     const recordings = new Map(known.traffic.map(([path, text]) => [path, parse(text)]));
     for (const [path, one] of recordings) {
       need(isObject(one));

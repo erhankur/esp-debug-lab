@@ -7,10 +7,10 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><b>ESP Debug <span>Lab</span></b><div id="program" hidden><h1 id="name"></h1><span id="status"></span><label class="file small" id="elf"><input type="file" id="file"><span id="elf-name">Add an ELF file</span></label><span id="fit" hidden></span><label class="file small" id="another" hidden>Open another<input type="file" id="more" accept=".oujt,.zip,.log,.txt"></label><details class="menu" id="keep"><summary>Save session</summary><div class="sheet">
+<header><b>ESP Debug <span>Lab</span></b><div id="program" hidden><h1 id="name"></h1><span id="status"></span><label class="file small" id="elf"><input type="file" id="file"><span id="elf-name">Add an ELF file</span></label><span id="fit" hidden></span><label class="file small" id="another" hidden>Open another<input type="file" id="more" accept=".oujt,.zip,.log,.txt,.elf,.bin,.b64,.core,.dmp"></label><details class="menu" id="keep"><summary>Save session</summary><div class="sheet">
 <p id="keep-what"></p>
 <p>ESP Debug Lab opens the file again without the chip. Nothing is uploaded.</p>
-<p><b>Look before you give it to others.</b> It can hold memory and registers of the chip, what the app printed, such as passwords, and names of folders on this computer. Your ELF file and sdkconfig are not in it.</p>
+<p><b>Look before you give it to others.</b> It can hold memory and registers of the chip, what the app printed, such as passwords, names of folders on this computer and the source lines around a crash. Your ELF file and sdkconfig are not in it.</p>
 <button id="keep-now">Save to a file</button>
 </div></details><button id="again">Restart session</button><button id="close">End session</button></div><details class="menu" id="help"><summary>Help</summary><div class="sheet">
 <details open><summary>Connect a board</summary>
@@ -26,6 +26,7 @@
 <details><summary>Files that open here</summary>
 <p><code>.oujt</code> is a recording that OpenOCD wrote of everything on the USB cable, with the exact time of each USB call.</p>
 <p><code>.zip</code> is a session that was saved here.</p>
+<p>A core dump of ESP-IDF opens as an ELF file, as base64 or as it was in the flash. It needs the ELF file of its app, and the server of ESP Debug Lab on this computer with ESP-IDF.</p>
 <p>What OpenOCD printed opens too. From debug level 3 on, such a log names each command and has its time.</p></details>
 <details><summary>What stays on this computer</summary>
 <p>Everything. A file stays in this browser. Only the instructions that OpenOCD wrote into the program buffer go to ESP Debug Lab's server on this computer, which names them.</p>
@@ -39,8 +40,8 @@
 <button id="find" class="main">Connect a board</button>
 <p>Work with it live, over USB.</p>
 <div id="boards" aria-live="polite"></div>
-<label class="file">Open a file<input type="file" id="capture" accept=".oujt,.zip,.log,.txt"></label>
-<p>A recording, a saved session or an OpenOCD log. Or drop it here.</p>
+<label class="file">Open a file<input type="file" id="capture" accept=".oujt,.zip,.log,.txt,.elf,.bin,.b64,.core,.dmp"></label>
+<p>A recording, a saved session, a core dump or an OpenOCD log. Or drop it here.</p>
 </section>
 </main>
 <p id="problem" role="alert" hidden></p>
@@ -143,6 +144,7 @@
 <div class="bar acts"><button id="crash-now">Explain the crash</button><button id="crash-elf" hidden>Add an ELF file</button><button id="crash-stop" hidden>Stop the search</button><span id="crash-how" role="status"></span></div>
 </div>
 <div id="crash-found" class="reasons"></div>
+<div id="crash-tasks" class="reasons" hidden></div>
 </div>
 </section>
 <section class="console" id="console" aria-labelledby="console-title">

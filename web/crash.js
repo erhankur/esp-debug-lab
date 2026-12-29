@@ -22,7 +22,34 @@ const Crash = {};
     return stack < 0 ? {} : { panic: `${rest.slice(0, stack + 1).join('\n')}\n`, ...(printed && { printed }) };
   };
 
+  // The core dump in a file as plain bytes, 'app' for the ELF file of an app, or null for anything else.
+  // ESP-IDF gives it as an ELF file, with a small head in front as it is in the flash, or as base64. The
+  // text can also stand in the log of a serial port.
+  Crash.dumpOf = (bytes) => {
+    const elf = (all, at) => [0x7f, 0x45, 0x4c, 0x46].every((one, index) => all[at + index] === one);
+    const word = (all, at) => new DataView(all.buffer, all.byteOffset).getUint32(at, true);
+    // Before ESP-IDF 6 there was also a binary form without an ELF file in it.
+    const binary = (all) => all.length > 24 && word(all, 0) > 24 && word(all, 0) <= all.length && [1, 2, 3].includes(word(all, 4) & 0xffff) && word(all, 4) >>> 16 < 64;
+    const holds = (all) => [0, 12, 20, 24].some((at) => elf(all, at)) || binary(all);
+    if (elf(bytes, 0) && bytes[16] !== 4) return 'app';
+    if (holds(bytes)) return bytes;
+    const text = new TextDecoder('latin1').decode(bytes);
+    const coded = text.includes('CORE DUMP START') ? Crash.find(text.split('\n').map((one) => ({ text: one })))?.dump : /^[A-Za-z0-9+/=\s]+$/.test(text) ? text : null;
+    if (!coded) return null;
+    try {
+      // ESP-IDF codes each line by itself, so there can be a = in the middle.
+      const lines = coded.split(/\s+/).map((one) => atob(one));
+      const plain = new Uint8Array(lines.reduce((sum, one) => sum + one.length, 0));
+      let at = 0;
+      for (const line of lines) for (let index = 0; index < line.length; index += 1) plain[at++] = line.charCodeAt(index);
+      return holds(plain) ? plain : null;
+    } catch {
+      return null;
+    }
+  };
+
   const sources = {
+    file: ['the core dump file', ''],
     chip: ['the registers and the RAM of the halted chip', 'A hardware trace would say more. Start one before the crash, or let the app do it.'],
     dump: ['the core dump in the UART console', ''],
     panic: ['the registers and the stack in the UART console', 'A core dump would say more. ESP-IDF prints one if its setting for core dumps is UART.'],
@@ -79,5 +106,40 @@ const Crash = {};
     return `${damage ? damaged(damage, by, live) : ''}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>Core dump, with registers and tasks</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
   };
   Crash.sources = Object.keys(sources);
+
+  // The tasks of a crash with their calls, and the code and the registers of the chosen one.
+  Crash.look = (box, { tasks = [], functions = [] }) => {
+    const { escape } = DebugWords;
+    box.hidden = !tasks.length;
+    box.innerHTML = '';
+    if (!tasks.length) return;
+    let task = tasks.find((one) => one.crashed) ?? tasks[0];
+    let frame = 0;
+    const isKnown = (one) => Number.isInteger(one);
+    box.innerHTML = `<details class="reason minor" open><summary>Code and registers of each task</summary><label>Task <select>${tasks.map((one, index) => `<option value="${index}"${one === task ? ' selected' : ''}>${escape(one.name)}${one.crashed ? ', crashed' : ''}</option>`).join('')}</select></label><div class="calls"></div><div class="listing" tabindex="0" role="region" aria-label="The code of the chosen call"></div><h4>Registers</h4><div class="registers"></div></details>`;
+    const part = (name) => box.querySelector(name);
+    function draw() {
+      const call = task.frames[frame];
+      const code = functions.find((one) => one.address === call?.code);
+      part('.calls').innerHTML = task.frames.map((one, index) => `<button data-frame="${index}" aria-pressed="${index === frame}">${one.name ? `${escape(one.name)}()` : hex(one.pc)}${one.file ? ` <small>${escape(one.file.split('/').at(-1))}:${one.line}</small>` : ''}</button>`).join('');
+      part('.listing').innerHTML = code && isKnown(call.at) ? DebugHart.code(code, call.at) : `<p>${isKnown(call?.code) ? 'This code is not shown, because the function is too long or the tasks have too many of them.' : call ? `The ELF file has no code at ${hex(call.pc)}. It can be in the ROM of the chip, or the app jumped to a wrong address.` : 'The calls of this task are not known.'}</p>`;
+      DebugHart.centre(part('.listing'));
+      part('.registers').innerHTML = task.registers.length ? DebugHart.registers(task.registers, () => ({ title: 'When the task stopped' })) : '<p>The core dump does not have them.</p>';
+      for (const one of part('.registers').querySelectorAll('button')) one.disabled = true;
+    }
+    part('select').addEventListener('change', ({ target }) => {
+      task = tasks[target.value];
+      frame = 0;
+      draw();
+    });
+    part('.calls').addEventListener('click', ({ target }) => {
+      const chosen = target.closest('[data-frame]');
+      if (!chosen) return;
+      frame = Number(chosen.dataset.frame);
+      draw();
+      part(`[data-frame="${frame}"]`).focus();
+    });
+    draw();
+  };
 }
 if (typeof module !== 'undefined') module.exports = Crash;

@@ -53,6 +53,20 @@ test('only the words of the serial port come back from a file', async () => {
   assert.deepEqual((await SessionFile.read(await SessionFile.pack(file))).uart, [{ t: 1, text: 'one' }]);
 });
 
+test('a core dump from a file is saved without any traffic', async () => {
+  const crash = { from: 'file', tool: 'esp-coredump 1.19.0', text: 'Crash: <one>', info: '', trace: null, core: new Uint8Array([1, 2]),
+    tasks: [{ name: 'main', crashed: true, registers: [{ name: 'pc', value: 0xffffffff }], frames: [{ pc: 4, name: null, file: null, line: null }, { pc: 8, name: 'work', file: 'a.c', line: 2, code: 6, at: 6 }] }],
+    functions: [{ name: 'work', address: 6, code: [{ address: 6, word: '0001', text: 'nop', file: '/a.c', line: 2 }], sources: [{ file: '/a.c', name: 'a.c', text: '\n<b>' }] }] };
+  const save = async (one) => SessionFile.read(await SessionFile.pack({ ...session(), recordings: [], lines: [], crash: one }));
+  assert.deepEqual((await save(crash)).crash, crash);
+  await assert.rejects(save(null), /damaged/);
+  const { tasks: [task], functions: [work] } = crash;
+  for (const wrong of [{ tasks: [{ ...task, name: 1 }] }, { tasks: [{ ...task, registers: [{ name: 'pc', value: '<b>' }] }] }, { tasks: [{ ...task, frames: [{ pc: '1' }] }] },
+    { functions: [{ ...work, code: [] }] }, { functions: [{ ...work, code: [{ ...work.code[0], word: 7 }] }] }, { functions: [{ ...work, sources: [{ file: 'a' }] }] }]) {
+    await assert.rejects(save({ ...crash, ...wrong }), /damaged/, JSON.stringify(wrong));
+  }
+});
+
 test('why the app crashed is saved with it', async () => {
   const crash = { from: 'chip', tool: 'esp-coredump 1.19.0', text: 'Crash: <one>', info: 'Tasks', trace: 'used', left: 2 };
   const file = { ...session(), crash };

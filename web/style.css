@@ -316,10 +316,10 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 :is(#point, #register) label { min-height: 0; }
 #register { margin-top: 4px; font-size: 14px; }
 #point-count { color: var(--pen); }
-#listing .row.source { background: var(--field); font-size: inherit; font-weight: 600; }
-#listing .row.code > .number { padding-left: 2ch; }
+:is(#listing, .listing) .row.source { background: var(--field); font-size: inherit; font-weight: 600; }
+:is(#listing, .listing) .row.code > .number { padding-left: 2ch; }
 /* The source line of the pc stays in sight while its instructions scroll. */
-#listing .row.source.here { position: sticky; top: -6px; z-index: 1; background: var(--mark); }
+:is(#listing, .listing) .row.source.here { position: sticky; top: -6px; z-index: 1; background: var(--mark); }
 @container (min-width: 900px) {
   .esp #code { flex-direction: row; }
   #side { max-height: none; width: 330px; border-top: 0; border-left: 1px solid var(--hair); }
@@ -327,7 +327,7 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 .boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 3px 6px; margin-bottom: 10px; font-size: 13px; }
 .boxes .register { grid-template-columns: 68px minmax(0, 1fr); margin: 0; }
 #code { font: 13px/1.55 var(--mono); padding-block: 6px; }
-#listing > p { font: 15px/1.5 var(--sans); padding: 4px 14px; }
+:is(#listing, .listing) > p { font: 15px/1.5 var(--sans); padding: 4px 14px; }
 
 /* The timeline. One colour stands for one purpose. */
 .time { grid-column: 1 / -1; }
@@ -602,7 +602,12 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 :is(#spots-one, #live-form, #changes-form) input { min-height: 30px; width: 18ch; padding-block: 0; font-family: var(--mono); font-size: 14px; }
 #live-form #live-names { width: 44ch; min-width: 0; flex-shrink: 1; }
 /* A saved session only shows what was found. */
-[data-file] :is(.acts, #spots-warn) { display: none; }
+[data-file] :is(.acts, #spots-warn), [data-file="core dump"] #crash-now { display: none; }
+[data-file="core dump"] #crash .acts:not(:has(#crash-elf[hidden]):has(#crash-how:empty)) { display: flex; }
+/* A core dump has no traffic, so its crash gets the whole page. */
+[data-bare] .esp { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+[data-bare] .esp > :is(.time, .traffic, .console) { display: none; }
+[data-bare] .esp .more { grid-area: 1 / 1; }
 /* JTAG, Memory, Trace and Cache choose their views in the same bar. */
 .esp .views { position: sticky; top: 0; left: 0; z-index: 2; background: var(--bg); justify-content: flex-start; flex-wrap: wrap; }
 .views small { color: var(--soft); font-size: 13px; }
@@ -920,6 +925,14 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 #log-reasons { flex: none; max-height: 34vh; margin-bottom: 8px; overflow: auto; }
 #problems, #crash-found { padding: 10px 14px; }
 #crash-found:empty { display: none; }
+#crash-tasks { padding: 0 14px 10px; }
+#crash-tasks label { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0; }
+#crash-tasks .register :disabled { opacity: 1; }
+#crash-tasks select { min-height: 30px; padding-block: 0; font-size: 14px; }
+.calls { display: flex; flex-wrap: wrap; gap: 4px; }
+.calls button { min-height: 28px; padding: 0 9px; font: 12.5px var(--mono); }
+.calls button[aria-pressed=true] { background: var(--tint); border-color: var(--pen); color: var(--pen); }
+.listing { position: relative; max-height: 420px; margin: 8px 0; padding-block: 6px; overflow: auto; border: 1px solid var(--hair); border-radius: 8px; font: 13px/1.55 var(--mono); }
 
 /* A log from a file. Its rows are as high as log-view.js says. */
 #logbook .controls { align-items: center; gap: 8px; padding-block: 8px; }
