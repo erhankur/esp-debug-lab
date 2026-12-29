@@ -1900,7 +1900,8 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   }
   $('crash-stop').addEventListener('click', () => { hunting = false; });
   $('crash-found').addEventListener('click', (event) => {
-    const { writer, at, heap } = event.target.closest('button')?.dataset ?? {};
+    const { writer, at, heap, look } = event.target.closest('button')?.dataset ?? {};
+    if (look) lookAt(...look.split(',').map(Number));
     const wanted = [writer, Number(at)];
     if (writer && field) field.wanted = wanted;
     if (writer) during(() => (field ? findBoards($('crash-boards')) : findWriter(...wanted)));
@@ -1912,11 +1913,12 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     // It is the very file that the explanation comes from, as an ELF file for GDB and esp-coredump.
     if (event.target.closest('[data-core]')) save(new Blob([crashed.core]), `${$('name').textContent.toLowerCase()}-coredump-${crashed.from === 'dump' ? 'uart' : crashed.from}.elf`);
   });
+  let lookAt = null; // Goes to a call of a task below the explanation.
   function drawCrash(value) {
     crashed = value;
     $('crash-boards').innerHTML = '';
     $('crash-found').innerHTML = Crash.draw(crashed, session ? true : field && 'board', EspMap.traces(session?.target));
-    Crash.look($('crash-tasks'), crashed ?? {});
+    lookAt = Crash.look($('crash-tasks'), crashed ?? {});
   }
   $('crash-now').addEventListener('click', () => during(async () => {
     tab('crash');

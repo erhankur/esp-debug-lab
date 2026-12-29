@@ -164,6 +164,49 @@ const Crash = {};
       + (rows ? `<table class="stacks">${rows}</table><small>What is left was never used. A large variable that was never written counts as left too, so a task can have less than this.</small>` : '') + '</details>';
   };
 
+  // The queues, semaphores, mutexes and event groups of FreeRTOS. Those that a task waits for or holds come
+  // first, each drawn with the tasks before and behind it.
+  const objects = ({ objects: all = [], waits = [] }) => {
+    if (!all.length) return '';
+    const { escape } = DebugWords;
+    const stuck = new Set(waits.flatMap(({ steps }) => steps.map((one) => one.at)));
+    const named = (one) => (one.name ? `<code>${escape(one.name)}</code>` : hex(one.at));
+    const many = (count, what) => `${count} ${what}${count === 1 ? '' : 's'}`;
+    const task = ({ task: name, look }) => (look ? `<button data-look="${look.join()}">${escape(name ?? 'unknown task')}</button>` : `<span class="who">${escape(name ?? 'unknown task')}</span>`);
+    const place = ({ name, file, line }) => (name ? ` in <code>${escape(name)}()</code>${file ? ` <small>${escape(file.split('/').at(-1))}:${line}</small>` : ''}` : '');
+    const cells = (count, length, last = '') => (length <= 32 ? `<span class="slots${last}" aria-hidden="true">${Array.from({ length }, (_, index) => `<i${index < count ? ' class="on"' : ''}></i>`).join('')}</span>` : '');
+    const bitsOf = (value) => Array.from({ length: 24 }, (_, bit) => bit).filter((bit) => value >>> bit & 1);
+    const listed = (value) => bitsOf(value).join(', ') || 'none';
+    const views = {
+      queue: (one) => ({ what: `Queue, ${one.count === one.length ? 'full, ' : ''}${one.count} of ${many(one.length, 'item')}`, picture: cells(one.count, one.length, one.count === one.length ? ' full' : ''), sends: 'for a free place', takes: 'for an item' }),
+      semaphore: (one) => ({ what: `Semaphore, ${one.length > 1 ? `count ${one.count}${one.length < 0x7fffffff ? ` of ${one.length}` : ''}` : one.count ? 'given' : 'not given'}`, picture: cells(one.count, one.length), takes: 'for it' }),
+      mutex: (one) => ({ what: `${one.recursive ? 'Recursive mutex' : 'Mutex'}, ${one.holder ? `held${one.recursive && one.times > 1 ? ` ${one.times} times` : ''}` : 'free'}`, picture: cells(one.holder ? 1 : 0, 1, stuck.has(one.at) ? ' full' : ''), takes: 'for it' }),
+      events: (one) => ({ what: `Event group, bits set ${listed(one.bits)}`, picture: `<span class="slots numbered" aria-hidden="true">${Array.from({ length: 24 }, (_, index) => 23 - index).map((bit) => `<i class="${one.bits >>> bit & 1 ? 'on' : ''}${one.receivers.some(({ bits }) => bits >>> bit & 1) ? ' wanted' : ''}">${bit}</i>`).join('')}</span>` }),
+      spinlock: (one) => ({ what: `Spinlock, held by core ${one.core}`, picture: '' }),
+    };
+    const draw = (one) => {
+      const { what, picture, sends, takes } = views[one.kind](one);
+      const wants = ({ bits, all: every }) => `for ${bitsOf(bits).length === 1 ? 'bit' : every ? 'all of the bits' : 'one of the bits'} ${listed(bits)}`;
+      const lacks = ({ bits, all: every }) => (every && bits & one.bits ? `. Still missing ${listed(bits & ~one.bits)}` : '');
+      const says = [
+        ...(one.holder ? [`${task(one.holder)} holds it${one.holder.name ? `, and is${place(one.holder)}` : ''}`] : []),
+        ...one.senders.map((each) => `${task(each)} waits ${sends}${place(each)}`),
+        ...one.receivers.map((each) => `${task(each)} waits ${takes ?? wants(each)}${place(each)}${lacks(each)}`)];
+      const items = one.items?.length ? `<details><summary>${one.items.length < one.count ? `The first ${one.items.length} of ${one.count} items` : 'Items'}, the oldest first</summary><ol>${one.items.map((hexed) => {
+        const bytes = hexed.match(/../g);
+        const text = bytes.map((byte) => parseInt(byte, 16)).map((byte) => (byte >= 32 && byte < 127 ? String.fromCharCode(byte) : '.')).join('');
+        return `<li><code>${bytes.join(' ')}${bytes.length < one.size ? ' …' : ''}</code> <code class="text">${escape(text)}</code></li>`;
+      }).join('')}</ol></details>` : '';
+      return `<li${stuck.has(one.at) ? ' class="stuck"' : ''}><p><b>${named(one)}</b> ${what}${one.kind === 'queue' ? ` of ${many(one.size, 'byte')}` : ''}</p>${picture}${says.map((line) => `<p>${line}</p>`).join('')}${items}</li>`;
+    };
+    const waited = (one) => stuck.has(one.at) || one.senders.length + one.receivers.length > 0;
+    const busy = (one) => waited(one) || one.holder || one.kind === 'spinlock' || (one.kind === 'queue' && one.count > 0);
+    const rank = (one) => (stuck.has(one.at) ? 0 : waited(one) ? 1 : busy(one) ? 2 : one.name ? 3 : 4);
+    const sorted = all.toSorted((one, other) => rank(one) - rank(other));
+    const quiet = sorted.filter((one) => !busy(one));
+    return `<details class="reason minor"><summary>Queues, semaphores, mutexes and event groups</summary><ul class="objects">${sorted.filter(busy).map(draw).join('')}</ul>${quiet.length ? `<details><summary>${quiet.length} more that no task waits for or holds</summary><ul class="objects">${quiet.map(draw).join('')}</ul></details>` : ''}</details>`;
+  };
+
   // Tasks that wait for each other, each with the mutex that the next one holds.
   const waiting = ({ ends, steps }) => {
     const { escape } = DebugWords;
@@ -196,12 +239,12 @@ const Crash = {};
     const by = byOf('heap');
     if (from === 'heap') return damaged(damage, by, live, true);
     const missing = left === null ? 'Tasks can be missing, because the lists of FreeRTOS could not be read.' : left ? `${left} ${left === 1 ? 'task is' : 'tasks are'} missing, because ${from === 'halt' ? '' : 'the crash broke the lists of FreeRTOS or '}the stack is not in the internal RAM.` : '';
-    if (from === 'halt') return `${(report.waits ?? []).map(waiting).join('')}${stacks(report)}<p class="note">${report.waits ? '' : 'The app has not crashed, and no tasks wait for each other. '}Below is what each task was doing when the chip was halted.${missing && ` ${missing}`}</p>`;
+    if (from === 'halt') return `${(report.waits ?? []).map(waiting).join('')}${objects(report)}${stacks(report)}<p class="note">${report.waits ? '' : 'The app has not crashed, and no tasks wait for each other. '}Below is what each task was doing when the chip was halted.${missing && ` ${missing}`}</p>`;
     const [what, more] = sources[from];
     const hint = trace === 'used' || trace === 'unused' ? '' : trace === 'open' ? 'The app was recording a hardware trace, but nobody knows where it ends. ESP-IDF finishes it for a debugger if the app is built with CONFIG_ESP_RISCV_TRACE_OPENOCD and CONFIG_ESP_DEBUG_OCDAWARE.' : from === 'chip' && !traces ? '' : more;
     const blind = ['file', 'dump'].includes(from) && !report.heap && !report.waits && /^Crash: Task watchdog/m.test(text) ? 'This core dump cannot show tasks that wait for each other. ESP-IDF saves what it needs with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.' : '';
     const title = /^Crash: (.+)$/m.exec(text)?.[1] ?? text.split('\n')[0];
-    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved({ ...report, by }, live) : ''}${(report.spoiled ?? []).map(spoiled(byOf, live)).join('')}${report.smashed ? smashed(report.smashed, byOf('return'), live) : ''}${(report.waits ?? []).map(waiting).join('')}${stacks(report)}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>${from === 'panic' ? 'Registers and stack, as the chip printed them' : 'Core dump, with registers and tasks'}</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
+    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved({ ...report, by }, live) : ''}${(report.spoiled ?? []).map(spoiled(byOf, live)).join('')}${report.smashed ? smashed(report.smashed, byOf('return'), live) : ''}${(report.waits ?? []).map(waiting).join('')}${objects(report)}${stacks(report)}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>${from === 'panic' ? 'Registers and stack, as the chip printed them' : 'Core dump, with registers and tasks'}</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
   };
   Crash.sources = Object.keys(sources);
 
@@ -212,7 +255,7 @@ const Crash = {};
     const { escape } = DebugWords;
     box.hidden = !tasks.length;
     box.innerHTML = '';
-    if (!tasks.length) return;
+    if (!tasks.length) return null;
     const isKnown = (one) => Number.isInteger(one);
     // Without code at the crash the callers in the core dump are a guess, and those in the trace are not.
     // The callers in the core dump can also be wrong behind code in the ROM.
@@ -260,6 +303,16 @@ const Crash = {};
       part(`[data-frame="${chosen}"]`).focus();
     });
     draw();
+    // Goes to a call of a task.
+    return (index, call) => {
+      task = tasks[index];
+      chosen = Math.max(0, placesOf(task).flatMap(([, places]) => places).indexOf(task.frames[call]));
+      part('details').open = true;
+      part('select').value = index;
+      draw();
+      box.scrollIntoView();
+      part(`[data-frame="${chosen}"]`)?.focus();
+    };
   };
 }
 if (typeof module !== 'undefined') module.exports = Crash;

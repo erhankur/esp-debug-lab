@@ -15,6 +15,7 @@
 - **Find who overwrote a task (TCB) or a return address on the stack**: what was damaged, and the line that wrote it.
 - **Continue from a core dump on a board** with the same build, to find the line that did the damage.
 - **See the stack of each task**: how much was never used, which one is full, and a function that calls itself without end.
+- **See the queues, semaphores, mutexes and event groups**: how full they are, what is in them, who holds them and which task waits. From a core dump file or a halted chip.
 
 **Look into the running app**
 

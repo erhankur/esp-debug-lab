@@ -3,7 +3,8 @@
 It gets the ELF file, a core dump with the RAM of the chip, the name of the chip, the address of
 its efuses and their words. GDB with freertos-gdb finds the tasks, and esptool knows the efuses.
 A task that waits for a mutex has its address and the task that holds it.
-GDB also tells where the fields of a heap are, which depends on the settings of the app.
+GDB also tells where the fields of a heap, a queue and an event group are, which depends on the settings
+of the app.
 """
 import importlib.util
 import json
@@ -58,7 +59,16 @@ try:
     heap = dict(lock=fields['heap_mux'], **{{name: fields[name] for name in ('caps', 'start', 'end', 'heap', 'next')}})
 except Exception:
     heap = None  # The tasks are worth showing without it.
-print('TASKS ' + json.dumps(dict(tasks=list(tasks.values()), total=total, heap=heap)))
+def layout(kind, optional=(), **names):
+    # An app without event groups does not have their type.
+    try:
+        fields = {{one.name: one.bitpos // 8 for one in gdb.lookup_type(kind).fields()}}
+        return {{key: fields.get(name) if key in optional else fields[name] for key, name in names.items()}}
+    except Exception:
+        return None
+queue = layout('Queue_t', ('type',), send='xTasksWaitingToSend', receive='xTasksWaitingToReceive', count='uxMessagesWaiting', length='uxLength', size='uxItemSize', type='ucQueueType', lock='xQueueLock')
+events = layout('EventGroup_t', list='xTasksWaitingForBits', fixed='ucStaticallyAllocated', lock='xEventGroupLock')
+print('TASKS ' + json.dumps(dict(tasks=list(tasks.values()), total=total, heap=heap, objects=dict(queue=queue, events=events))))
 """
 
 

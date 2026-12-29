@@ -14,6 +14,7 @@ const { VariableMonitor, choose, valueOf, variableOf, withFields } = require('./
 const { chipOf, coreOf, ramCore, ramIn, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
 const { damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils } = require('./heap.js');
 const { circlesOf, readWaits } = require('./waits.js');
+const { readObjects } = require('./objects.js');
 const { damagedTasks, lostReturn, stacksOf, taskPlaces } = require('./tcb.js');
 const { follow, leave, watch, words } = require('./writer.js');
 const { readRom } = require('./rom.js');
@@ -189,13 +190,21 @@ function createEsp(place) {
     return list && more.heap && (started || inApp(found, memory, more)) ? readHeaps(memory, list.address, more.heap) : null;
   }
 
+  // The queues, mutexes and the like of a halted app.
+  function objectsOf(found, memory, more, report) {
+    const free = (heapsOf(found, memory, more) ?? []).flatMap((one) => one.blocks).filter((one) => one.free);
+    return readObjects(more.tasks ?? [], [{ address: memory.address, bytes: memory.ram }], found.symbols, more.objects, report, free);
+  }
+
   // The tasks of an app that was halted without a crash, and which of them wait for each other.
-  async function hung({ folder, elf, target: chip, symbols, hash }, memory, more) {
+  async function hung(found, memory, more) {
+    const { folder, elf, target: chip, symbols, hash } = found;
     const { core, left } = coreOf(memory, symbols, hash, null, more);
     const { tool, tasks, functions } = await explain({ folder, elf, chip, core }, symbols);
     const pieces = [{ address: memory.address, bytes: memory.ram }];
     const [waits, stacks] = [readWaits(more.tasks, pieces, symbols, { tasks, functions }), stacksOf(more.tasks, pieces)];
-    return { from: 'halt', tool, tasks: tasks.map((one) => ({ ...one, crashed: false })), functions, left, ...(waits.length && { waits }), ...(stacks.length && { stacks }) };
+    const objects = objectsOf(found, memory, more, { tasks, functions });
+    return { from: 'halt', tool, tasks: tasks.map((one) => ({ ...one, crashed: false })), functions, left, ...(waits.length && { waits }), ...(stacks.length && { stacks }), ...(objects.length && { objects }) };
   }
 
   // What the tool says about a core dump, with the code of all calls in it.
@@ -217,7 +226,7 @@ function createEsp(place) {
   async function explainSaved(dump, symbols) {
     const { calls, ...report } = await readDump(dump);
     const core = Buffer.from(report.core, 'base64');
-    const { tasks = [], heap: layout } = await readTasks({ ...dump, core });
+    const { tasks = [], heap: layout, objects: fields } = await readTasks({ ...dump, core });
     const pieces = ramIn(core);
     const heap = savedHeap(pieces, symbols, tasks, layout);
     const spoiled = damagedTasks(tasks, pieces, symbols, new Set(report.tasks.map((one) => one.task)));
@@ -234,7 +243,8 @@ function createEsp(place) {
     const smashed = crashed && lostReturn(crashed, pieces);
     const stacks = stacksOf(tasks, pieces);
     const waits = readWaits(tasks, pieces, symbols, { ...report, functions });
-    return { ...report, ...(heap && { heap }), functions, ...(waits.length && { waits }), ...(spoiled.length && { spoiled }), ...(smashed && { smashed }), ...(stacks.length && { stacks }) };
+    const objects = readObjects(tasks, pieces, symbols, fields, { ...report, functions });
+    return { ...report, ...(heap && { heap }), functions, ...(waits.length && { waits }), ...(spoiled.length && { spoiled }), ...(smashed && { smashed }), ...(stacks.length && { stacks }), ...(objects.length && { objects }) };
   }
 
   // Where the search for who did it can watch, as a core dump shows it.
@@ -464,7 +474,8 @@ function createEsp(place) {
         const smashed = crashed && lostReturn(crashed, pieces);
         found.places.return = returnPlaces(smashed);
         const waits = readWaits(more.tasks ?? [], pieces, symbols, report);
-        return { from: 'chip', ...report, ...(waits.length && { waits }), ...(stacks.length && { stacks }), ...(spoiled.length && { spoiled }), ...(smashed && { smashed }), ...(damage && { damage }), left, trace: report.trace ?? (trace?.open ? 'open' : trace ? 'unused' : 'none') };
+        const objects = objectsOf(found, memory, more, report);
+        return { from: 'chip', ...report, ...(waits.length && { waits }), ...(stacks.length && { stacks }), ...(spoiled.length && { spoiled }), ...(smashed && { smashed }), ...(objects.length && { objects }), ...(damage && { damage }), left, trace: report.trace ?? (trace?.open ? 'open' : trace ? 'unused' : 'none') };
       }
       // Damage does no harm until the allocator comes there, so the app may not have crashed yet. It can also hang.
       let stands = null;

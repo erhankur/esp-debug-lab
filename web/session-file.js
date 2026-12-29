@@ -18,7 +18,7 @@ const SessionFile = {};
   const spoken = ['command', 'at', 'failed', 'output'];
 
   const traceParts = ['about', 'calls', 'code'];
-  const crashParts = ['from', 'tool', 'text', 'info', 'trace', 'left', 'damage', 'by', 'heap', 'waits', 'spoiled', 'smashed', 'stacks'];
+  const crashParts = ['from', 'tool', 'text', 'info', 'trace', 'left', 'damage', 'by', 'heap', 'waits', 'spoiled', 'smashed', 'stacks', 'objects'];
   const codeParts = ['tasks', 'functions'];
   const profileParts = ['about', 'hot', 'problem'];
   const paths = { commands: 'commands.json', log: 'openocd.log', uart: 'uart.jsonl', crash: 'crash.json', code: 'crash-code.json', core: 'coredump.elf', raw: 'trace/001.esptrace', trace: 'trace/001.json', profile: 'trace/profile.json', flame: 'trace/profile.speedscope.json', cache: 'cache.json', spots: 'cache-hotspots.json', variables: 'variables.json', heap: 'heap.json', ram: 'heap-ram.bin', changes: 'changes.json' };
@@ -185,6 +185,12 @@ const SessionFile = {};
   const isWaits = (all) => Array.isArray(all) && all.every((one) => isObject(one) && isBool(one.ends) && Array.isArray(one.steps) && one.steps.length > 0 && one.steps.every((it) => isObject(it)
     && has(it, { task: isText, mutex: maybe(isText), at: isCount, name: maybe(isText), file: maybe(isText), line: maybe(isCount), look: maybe((look) => Array.isArray(look) && look.length === 2 && look.every(isCount)) })));
 
+  const isPlace = (one) => isObject(one) && has(one, { task: maybe(isText), name: maybe(isText), file: maybe(isText), line: maybe(isCount), look: maybe((look) => Array.isArray(look) && look.length === 2 && look.every(isCount)), bits: maybe(upTo(0xffffff)), all: maybe(isBool) });
+  const isObjects = (all) => Array.isArray(all) && all.every((one) => isObject(one) && has(one, { at: isCount, name: maybe(isText), kind: (kind) => ['queue', 'semaphore', 'mutex', 'events', 'spinlock'].includes(kind),
+    count: maybe(isCount), length: maybe(isCount), size: maybe(isCount), times: maybe(isCount), recursive: maybe(isBool), bits: maybe(upTo(0xffffff)), core: maybe(isCount), holder: maybe(isPlace),
+    items: maybe((items) => texts(items) && items.every((it) => /^([0-9a-f]{2})+$/.test(it))) })
+    && [one.senders, one.receivers].every((each) => Array.isArray(each) && each.every(isPlace)));
+
   // The tasks of a crash and the code of their calls.
   function checkCode(one) {
     need(isObject(one));
@@ -269,7 +275,7 @@ const SessionFile = {};
     list(heard, (one) => isObject(one) && Number.isFinite(one.t) && isText(one.text));
     const uart = heard.map(({ t, text }) => ({ t, text }));
     const [said = null] = known.crash.map(([, text]) => parse(text));
-    need(said === null || (isObject(said) && (said.from === 'heap' ? isDamage(said.damage) : said.from === 'halt' ? isText(said.tool) : sources.includes(said.from) && isText(said.tool) && isText(said.text)) && has(said, { damage: maybe(isDamage), heap: maybe(isSaved), waits: maybe(isWaits), spoiled: maybe(isSpoiled), smashed: maybe((one) => isObject(one) && has(one, { task: isText, at: isCount, value: isCount })), stacks: maybe(isStacks), by: maybe((one) => [one].flat().every(isWriter)), info: maybe(isText), left: maybe(isCount), trace: maybe((value) => ['used', 'unused', 'open', 'none'].includes(value)) })));
+    need(said === null || (isObject(said) && (said.from === 'heap' ? isDamage(said.damage) : said.from === 'halt' ? isText(said.tool) : sources.includes(said.from) && isText(said.tool) && isText(said.text)) && has(said, { damage: maybe(isDamage), heap: maybe(isSaved), waits: maybe(isWaits), spoiled: maybe(isSpoiled), smashed: maybe((one) => isObject(one) && has(one, { task: isText, at: isCount, value: isCount })), stacks: maybe(isStacks), objects: maybe(isObjects), by: maybe((one) => [one].flat().every(isWriter)), info: maybe(isText), left: maybe(isCount), trace: maybe((value) => ['used', 'unused', 'open', 'none'].includes(value)) })));
     const only = (kind) => {
       need(known[kind].length < 2);
       return known[kind][0]?.[1];

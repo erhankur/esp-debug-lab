@@ -973,3 +973,18 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 .stacks td:last-child { width: 45%; padding-right: 0; }
 @media (max-width: 600px) { .stacks td:last-child { width: 22%; } }
 .stacks .low .bar-of { background: var(--bad); }
+.objects { margin: 8px 0; padding: 0; list-style: none; }
+.objects > li { padding: 8px 0; border-top: 1px solid var(--hair); }
+.objects > li.stuck { padding-left: 10px; border-left: 3px solid var(--bad); }
+.objects p { margin: 2px 0; }
+.objects [data-look], .objects .who { min-height: 0; padding: 0 8px; border: 1px solid var(--edge); border-radius: 6px; background: var(--field); font-size: 14px; }
+.objects [data-look] { color: var(--pen); }
+.objects ol { margin: 4px 0; }
+.objects .text { color: var(--soft); }
+.slots { display: flex; flex-wrap: wrap; gap: 2px; margin: 4px 0; }
+.slots i { width: 18px; height: 14px; border: 1px solid var(--edge); border-radius: 3px; }
+.slots .on { border-color: var(--pen); background: var(--pen); }
+.slots.full .on { border-color: var(--bad); background: var(--bad); }
+.slots.numbered i { height: auto; font: normal 11px/1.5 var(--mono); text-align: center; color: var(--soft); }
+.slots.numbered .on { color: var(--bg); }
+.slots.numbered .wanted { outline: 2px dashed var(--wait); outline-offset: -2px; }

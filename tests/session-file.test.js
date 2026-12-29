@@ -79,7 +79,9 @@ test('why the app crashed is saved with it', async () => {
   assert.deepEqual([back.crash, back.lines[0].at], [crash, 1700000000000]);
   assert.equal((await SessionFile.read(await SessionFile.pack({ ...file, crash: { ...crash, left: null } }))).crash.left, null);
   const smashed = { task: 'one', at: 4, value: 5 };
-  for (const good of [{ from: 'halt', tool: 'x' }, { ...crash, smashed }]) assert.deepEqual((await SessionFile.read(await SessionFile.pack({ ...file, crash: good }))).crash, good);
+  const queue = { kind: 'queue', at: 4, name: null, count: 1, length: 2, size: 2, items: ['0a0b'], senders: [], receivers: [{ task: '<b>', name: null, file: null, line: null, look: [0, 1] }] };
+  for (const wrong of [{ kind: 'constructor' }, { items: ['<b>'] }, { count: '<b>' }, { receivers: [{ look: ['<b>', 1] }] }, { senders: undefined }]) await assert.rejects(SessionFile.pack({ ...file, crash: { ...crash, objects: [{ ...queue, ...wrong }] } }).then(SessionFile.read), /damaged/);
+  for (const good of [{ from: 'halt', tool: 'x' }, { ...crash, smashed }, { ...crash, objects: [queue] }]) assert.deepEqual((await SessionFile.read(await SessionFile.pack({ ...file, crash: good }))).crash, good);
   await assert.rejects(SessionFile.pack({ ...file, crash: { ...crash, smashed: { ...smashed, value: '<b>' } } }).then(SessionFile.read), /damaged/);
   const core = new Uint8Array([127, 69, 76, 70, 0, 255]);
   const saved = await SessionFile.pack({ ...file, crash: { ...crash, core } });
