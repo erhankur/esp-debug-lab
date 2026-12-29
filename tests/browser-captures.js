@@ -269,6 +269,11 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
     }
   }
 
+  // The second sample has only a crash, with the line that did the damage.
+  await open(path.join(__dirname, '..', 'samples', 'heap-crash.zip'));
+  assert.equal(await text('problem'), '');
+  assert.match(await run('document.getElementById("crash-found").textContent'), /Written by copy_name\(\).*s_readings Queue, full, 6 of 6 items.*s_radio Mutex, held.*upload\s*holds it/s);
+
   // The sample of the README shows every result of the Memory tab without a chip.
   await open(path.join(__dirname, '..', 'samples', 'esp32c5-session.zip'));
   assert.equal(await text('problem'), '');

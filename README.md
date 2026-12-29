@@ -2,7 +2,15 @@
 
 **See what your ESP chip is really doing.** Live debugging, tracing and crash analysis for Espressif's RISC-V chips, in one web page.
 
-![One single step, from the time it took down to the bits on the wire](images/traffic.gif)
+![One single step on the timeline, its USB transfers, its JTAG commands and the bits on the wire](images/traffic.gif)
+
+**[Try it in your browser](#without-a-board)** with a recorded session. No board needed.
+
+### Find out why it crashed
+
+![A crash in free, the damaged block, the line that wrote it, then the queues, mutexes and stacks](images/crash.gif)
+
+More in the [pictures of the other features](images/README.md).
 
 ## Features
 
@@ -46,46 +54,16 @@
 - **Save a session** in one file, and open all of it later without the chip.
 - **Open files** of many kinds, such as core dumps, logs and USB/JTAG recordings. See [Files that open](#files-that-open).
 
-## See it work
-
-### Why did my app crash?
-
-![An app crashes, and the page shows the reason, the line and the calls](images/crash.gif)
-
-### Who damaged my heap?
-
-![A crash in malloc, the damaged heap, the search, and the line that did it](images/heap.gif)
-
-### Who changes my variable?
-
-![The code that writes to a function pointer, then a halt when a variable becomes 0](images/changes.gif)
-
-### What does my variable do right now?
-
-![The depth of a queue and the lost samples over time, while the app runs](images/variables.gif)
-
-### Where do the instructions go?
-
-![The calls, the instructions and the statistics of a trace, then the hot lines and the flame graph of a profile](images/trace.gif)
-
-### Does my data fit in the cache?
-
-![The table of cache misses while the app changes the size of its data](images/cache.gif)
-
-### Which function causes the misses?
-
-![The suspects, what one call of each costs, and the code of the first](images/hotspots.gif)
-
-### Why does OpenOCD not connect?
-
-![An OpenOCD log with the error explained, its causes and the line that says it](images/log.gif)
-
 ## Try it
 
 ### Without a board
 
-1. Download the sample [esp32c5-session.zip](https://github.com/erhankur/esp-debug-lab/raw/master/samples/esp32c5-session.zip), a real session with an ESP32-C5.
+1. Download a sample. Both come from a real ESP32-C5.
+   - [esp32c5-session.zip](https://github.com/erhankur/esp-debug-lab/raw/master/samples/esp32c5-session.zip), a debug session with a bit of everything.
+   - [heap-crash.zip](https://github.com/erhankur/esp-debug-lab/raw/master/samples/heap-crash.zip), the crash of the second picture above.
 2. Open <https://erhankur.github.io/esp-debug-lab/>, press **Open a file** and choose it.
+
+The first sample has all of this:
 
 | Look at | What you see |
 | --- | --- |
@@ -94,7 +72,7 @@
 | Memory, Who changes it | the line that counts the first lost sample, and its calls |
 | Memory, Heap | the blocks of the heap at that moment, who owns them and what they hold |
 | Instruction trace | the last calls and instructions, the hot lines and a flame graph |
-| Cache monitor | the misses of the app, and in Hotspots the function `scan_log`, which causes most of them |
+| Cache monitor | the misses of the app, and in Hotspots the function `busy_app`, which causes most of them |
 | Crash | a null pointer in `draw_text()`, and the calls that led there |
 
 ### Files that open

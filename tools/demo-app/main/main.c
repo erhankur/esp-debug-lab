@@ -7,6 +7,7 @@
 //   bench    60 seconds of a counter that goes up twice a second, beside work that is timed
 //   stop     ends any of these
 //   crash    draws a text that is not there
+//   station  restarts as a weather station that damages its heap, in each start until the power is cut
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,10 +15,13 @@
 #include "driver/uart_vfs.h"
 #include "demo_queue.h"
 #include "esp_heap_caps.h"
+#include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #define NOINLINE __attribute__((noinline))
@@ -182,6 +186,69 @@ static NOINLINE void update_display(const char *title)
     draw_text(title);
 }
 
+// The weather station. The name does not fit into its 16 bytes, so its end lands in the heap block behind it.
+#define STATION 0x57a71011
+static __NOINIT_ATTR uint32_t s_station;
+typedef struct { uint32_t number; float degrees; } reading_t;
+static QueueHandle_t s_readings;
+static SemaphoreHandle_t s_radio;
+static reading_t *s_history;
+
+static NOINLINE void copy_name(char *to, const char *from)
+{
+    while ((*to++ = *from++)) {
+    }
+}
+
+static NOINLINE void send_report(void)
+{
+    char *name = malloc(16);
+    reading_t *report = calloc(3, sizeof(reading_t));
+    s_history = calloc(8, sizeof(reading_t));
+    copy_name(name, "Weather station, north roof");
+    printf("report of %s\n", name);
+    free(report);
+    free(name);
+}
+
+static void sensor_task(void *arg)
+{
+    for (reading_t one = {1, 21.5f};; one.number++, one.degrees += 0.5f) {
+        xQueueSend(s_readings, &one, portMAX_DELAY);
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+}
+
+static void display_task(void *arg)
+{
+    for (reading_t one;;) {
+        xQueueReceive(s_readings, &one, portMAX_DELAY);
+        xSemaphoreTake(s_radio, portMAX_DELAY);
+        printf("reading %lu\n", one.number);
+        xSemaphoreGive(s_radio);
+    }
+}
+
+static void upload_task(void *arg)
+{
+    vTaskDelay(pdMS_TO_TICKS(200));
+    xSemaphoreTake(s_radio, portMAX_DELAY);
+    vTaskDelay(pdMS_TO_TICKS(500));
+    send_report();
+    xSemaphoreGive(s_radio);
+    vTaskDelete(NULL);
+}
+
+static void start_station(void)
+{
+    s_readings = xQueueCreate(6, sizeof(reading_t));
+    s_radio = xSemaphoreCreateMutex();
+    assert(s_readings && s_radio);
+    xTaskCreate(sensor_task, "sensor", 3072, NULL, 4, NULL);
+    xTaskCreate(display_task, "display", 3072, NULL, 3, NULL);
+    xTaskCreate(upload_task, "upload", 3072, NULL, 5, NULL);
+}
+
 static NOINLINE void run_command(const char *command)
 {
     if (!strcmp(command, "queue") || !strcmp(command, "bench")) {
@@ -209,10 +276,18 @@ static NOINLINE void run_command(const char *command)
     else if (!strcmp(command, "busy")) s_work = BUSY;
     else if (!strcmp(command, "stop")) s_work = STOP;
     else if (!strcmp(command, "crash")) update_display(NULL);
+    else if (!strcmp(command, "station")) {
+        s_station = STATION;
+        esp_restart();
+    }
 }
 
 void app_main(void)
 {
+    if (s_station == STATION) {
+        start_station();
+        return;
+    }
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 256, 0, 0, NULL, 0));
     uart_vfs_dev_use_driver(UART_NUM_0);
     s_buffer = heap_caps_malloc(LARGE, MALLOC_CAP_SPIRAM);

@@ -1,25 +1,35 @@
-// Makes the moving pictures of the README from the real page. It needs Chrome and ImageMagick.
+// Makes the pictures of the README and of images/README.md from the real page. It needs Chrome and
+// ImageMagick, and no board. `traffic` plays back what was recorded on an ESP32-C5, and the others
+// open the sessions in samples/.
 //
-//   node tools/demo.js traffic|log OUTPUT.gif [openocd.log]
-//   node tools/demo.js crash|profile|cache|variables|hotspots OUTPUT.gif demo_app.elf PORT
-//
-// `traffic` plays back what was recorded on an ESP32-C5 and `log` opens a log. The others need an
-// ESP32-C5 with tools/demo-app on it, and PORT is its serial port, such as cu.usbserial-10.
+//   node tools/demo.js traffic images/traffic.gif
+//   node tools/demo.js crash images/crash.gif
+//   node tools/demo.js gallery images
 'use strict';
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const [scene, output, given, port] = process.argv.slice(2);
+const [scene, output] = process.argv.slice(2);
 process.argv.length = 2; // The driver of Chrome takes the next one as a folder for screenshots.
 const drive = require('../tests/chrome.js');
 const place = require('../tests/esp/place.js');
 const { createServer } = require('../server/server.js');
 
-const [width, height, strip] = [1440, 960, 60]; // The strip under the page is for the words.
+const [width, height, strip] = scene === 'crash' ? [1100, 800, 60] : [1440, 960, 60]; // The strip under the page is for the words.
 const server = createServer({ key: 'demo', ...(scene === 'traffic' && { place: place(path.join(drive.profile, 'esp')) }) });
+const sample = (name) => path.join(__dirname, '..', 'samples', name);
 const wait = (time) => new Promise((resolve) => { setTimeout(resolve, time); });
+
+// What OpenOCD printed when no board was there.
+const failed = `Open On-Chip Debugger v0.12.0-esp32-20261216 (2026-12-16-21:53)
+Debug: 194 8 target.c:1618 handle_target_init_command(): Initializing targets...
+Debug: 195 8 riscv.c:694 riscv_init_target(): [esp32c5] riscv_init_target()
+Debug: 196 8 semihosting_common.c:111 semihosting_common_init():
+Error: 197 14 esp_usb_jtag.c:632 esp_usb_jtag_init(): esp_usb_jtag: could not find or open device!
+Debug: 198 14 command.c:464 jim_exec_command(): Command 'init' failed with error code -4
+`;
 
 // A pointer, a ring for each click, and a line that says what is going on.
 const stage = `{
@@ -52,15 +62,6 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
     fs.writeFileSync(file, Buffer.from(data, 'base64'));
     frames.push({ file, time, data });
   };
-  // Pictures of something that moves by itself, in its own time.
-  const film = async (time, each = 500) => {
-    const end = Date.now() + time;
-    while (Date.now() < end) {
-      const begin = Date.now();
-      await frame(each / 10);
-      await wait(Math.max(0, each - (Date.now() - begin)));
-    }
-  };
   const put = () => run(`document.getElementById('demo-pointer').style.transform = 'translate(${pointer.x}px, ${pointer.y}px)'`);
   const say = (text) => run(`document.getElementById('demo-says').textContent = ${JSON.stringify(text)}`);
   const one = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
@@ -91,209 +92,137 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
     await run('document.activeElement.blur()');
     await frame(20);
   };
-  const quiet = async (selector) => {
-    await run(`${one(selector)}.click()`);
+  const quiet = async (find) => {
+    await run(`${find}.click()`);
     await free();
   };
-  const load = async (id, file) => {
+  const load = async (file) => {
     const { root } = await send('DOM.getDocument');
-    const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: `#${id}` });
-    await send('DOM.setFileInputFiles', { nodeId, files: [path.resolve(file)] });
-    await wait(500);
+    const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#capture' });
+    await send('DOM.setFileInputFiles', { nodeId, files: [file] });
+    await wait(1000);
     await free();
   };
-  const tell = (text) => run(`document.getElementById('say-line').value = ${JSON.stringify(text)}; document.getElementById('say').requestSubmit()`);
-  const connect = async () => {
-    await quiet('#find');
-    await quiet('[data-board]');
+  // Only the rows in sight are drawn, so a row further down needs some scrolling first.
+  const reveal = async (id, find) => {
+    for (let top = 0; !await run(`Boolean(${find})`); top += 200) {
+      if (!await run(`(() => { const one = document.getElementById('${id}'); one.scrollTop = ${top}; return one.scrollTop + 200 > ${top}; })()`)) throw new Error(`no row for ${find}`);
+      await wait(60);
+    }
   };
-  // A session with the demo app, whose UART console is open.
-  const begin = async () => {
-    await connect();
-    await load('file', given);
-    await quiet('[data-view=uart]');
-    await until('document.getElementById("uart-port").options.length > 0', 'no port is listed');
-    await run(`{ const list = document.getElementById('uart-port'); list.value = ${JSON.stringify(port)}; list.dispatchEvent(new Event('change')); }`);
-    await quiet('#uart-listen');
-    await quiet('[data-do="reset run"]');
-    await until('/demo: ready/.test(document.getElementById("uart-lines").textContent)', 'the demo app did not start');
-    await quiet('#uart-clear');
+  // Scrolls so that this element is at the top, with the pointer out of the way.
+  const scroll = async (id, find) => {
+    const [from, to] = await run(`(() => { const one = document.getElementById('${id}'); return [one.scrollTop, one.scrollTop + ${find}.getBoundingClientRect().top - one.getBoundingClientRect().top - 12]; })()`);
+    pointer.x = width * 0.85;
+    await put();
+    for (let part = 1; part <= 6; ++part) {
+      await run(`document.getElementById('${id}').scrollTop = ${from + (to - from) * part / 6}`);
+      await frame(6);
+    }
+  };
+  // A still picture of one part of the page.
+  const still = async (name, part = '.more') => {
+    await wait(200);
+    const clip = await run(`(() => { const { x, y, width, height } = ${one(part)}.getBoundingClientRect(); return { x, y, width, height, scale: 1.5 }; })()`);
+    const { data } = await send('Page.captureScreenshot', { format: 'png', clip });
+    execFileSync('magick', ['png:-', '+dither', '-colors', '128', path.join(output, `${name}.png`)], { input: Buffer.from(data, 'base64') });
   };
 
   const scenes = {
     async traffic() {
-      await run('document.getElementById("find").click()');
-      await free();
-      await say('Plug in a board and pick it');
-      await frame(100);
-      await click(one('[data-board]'));
+      await quiet(one('#find'));
+      await quiet(one('[data-board]'));
+      await quiet(one('#fold'));
       await click(one('[data-do=halt]'));
       await say('One single step. What does the debugger really do?');
       await frame(100);
       await click(one('[data-do=step]'));
-      await frame(60);
-      await click(one('[data-do=step]'));
-      await say('It names what the time was spent on');
-      await click(one('#jtag-cost'));
+      await say('The timeline shows all of it, from the purpose down to USB out and USB in');
       await frame(300);
-      await say('Open a step to see each JTAG access and its fields');
-      await click(one('#jtag-detail'));
-      await click(row('#tree .leaf.step', '/ask the hart to run/'));
+      await run('document.getElementById("lanes").focus()');
+      for (let times = 0; times < 6; ++times) {
+        await press('+');
+        await frame(25);
+      }
+      await say('Go from one USB transfer to the next, and see what it carried');
+      await quiet(one('#jtag-detail'));
+      for (let times = 0; times < 8; ++times) {
+        await press('ArrowRight');
+        await frame(45);
+      }
+      await frame(150);
+      await click(one('[data-zoom=all]'));
+      await say('Open a step to see each JTAG command and what its bits mean');
+      const step = row('#tree .leaf.step', '/ask the hart to run/');
+      await reveal('tree', step);
+      await click(step);
       await click(row('#tree .leaf.access', '/write.*dmcontrol/'));
-      await frame(200);
+      await frame(350);
       await say('Down to every bit on the wire');
       await click(one('#jtag-signals'));
       await run('document.getElementById("wave").focus()');
-      for (let times = 0; times < 24; ++times) {
+      for (let times = 0; times < 20; ++times) {
         await press('ArrowRight');
         await frame(9);
       }
-      await frame(250);
-    },
-    async log() {
-      await say('OpenOCD failed? Open its log');
-      await frame(150);
-      await move('document.getElementById("capture").closest("label")');
-      await ring(true);
-      await frame(20);
-      await load('capture', given);
-      await ring(false);
-      await say('What went wrong, in plain words');
-      await frame(400);
-      await say('Possible causes, and what to try');
-      for (let times = 0; times < 6; ++times) {
-        await run('document.getElementById("log-reasons").scrollBy(0, 45)');
-        await frame(12);
-      }
-      await frame(300);
-      await say('And the line that says it');
-      await run('document.getElementById("log-reasons").scrollTop = 0');
-      await click(one('#log-reasons .bad [data-reason]'));
-      await frame(300);
+      await frame(200);
+      await say('And where the time went');
+      await click(one('#jtag-cost'));
+      await frame(350);
     },
     async crash() {
-      await begin();
-      await say('The app runs. Tell it to crash');
-      await frame(150);
-      await move(one('#say-line'));
-      for (const part of ['cr', 'cras', 'crash']) {
-        await run(`document.getElementById('say-line').value = '${part}'`);
-        await frame(15);
-      }
-      await tell('crash');
-      await until('/halted/i.test(document.getElementById("status").textContent)', 'the app did not halt');
-      await frame(150);
-      await say('One click explains it');
-      await click(one('#tab-crash'));
-      await click(one('#crash-now'));
-      await until('document.getElementById("crash-found").textContent !== ""', 'there is no explanation');
-      await say('The reason, the line and the calls that led there');
-      await frame(450);
-      for (let times = 0; times < 5; ++times) {
-        await run('document.getElementById("crash").scrollBy(0, 40)');
-        await frame(15);
-      }
+      const [damage, objects, stacks, report] = ['The heap may be', 'Queues, semaphores', 'Stack of each', 'The app crashed'].map((words) => row('#crash details.reason', `/^${words}/`));
+      await load(sample('heap-crash.zip'));
+      await run(`${report}.scrollIntoView()`);
+      await say('A core dump. The app crashed in free(), but the mistake is elsewhere');
+      await frame(400);
+      await scroll('crash', damage);
+      await say('Lab finds the damaged block, and the text that ran past its end');
+      await move(row('#crash li', '/^Look here first/'));
       await frame(350);
-    },
-    async profile() {
-      await begin();
-      await tell('measure');
-      await wait(500);
-      await say('Where does the running app spend its instructions?');
-      await frame(150);
-      await click(one('#tab-trace'));
-      await frame(60);
-      await move(one('#trace-profile'));
-      await run('document.getElementById("trace-profile").click()');
-      await say('20 short hardware traces, no change to the code');
-      while (await run('document.body.dataset.busy !== undefined || !document.getElementById("trace-cancel").hidden')) {
-        await frame(20);
-        await wait(300);
-      }
-      await say('The hot lines');
-      await click(one('[data-trace=hot]'));
-      await frame(300);
-      await say('And the flame graph');
-      await click(one('[data-trace=flame]'));
-      await frame(350);
-    },
-    async cache() {
-      await begin();
-      await tell('small');
-      await say('Does the running app find its data in the cache?');
-      await frame(150);
-      await click(one('#tab-cache'));
-      await frame(60);
-      await click(one('#cache-start'));
-      await say('It reads 8 KB again and again. Nearly every read hits');
-      await film(6000);
-      await say('Now 512 KB, which does not fit');
-      await tell('large');
-      await film(6000);
-      await say('And back to 8 KB');
-      await tell('small');
-      await film(5000);
-      await quiet('#cache-stop');
-      await frame(250);
-      await tell('stop');
-    },
-    async variables() {
-      await begin();
-      await say('A queue in the running app. Does it overflow?');
-      await frame(150);
-      await click(one('#tab-memory'));
-      await click(one('[data-memory=live]'));
-      await move(one('#live-names'));
-      for (const part of ['demo_queue', 'demo_queue_depth', 'demo_queue_depth demo_dropped', 'demo_queue_depth demo_dropped_samples']) {
-        await run(`document.getElementById('live-names').value = '${part}'`);
-        await frame(20);
-      }
-      await click(one('#live-form button'));
-      await say('Read ten times a second. The app is not halted');
-      await tell('queue');
-      await film(5000);
-      await say('Now the consumer is too slow, and the queue fills up');
-      await film(1500);
-      await say('It is full, and samples are lost');
-      await film(3700);
-      await say('The consumer catches up');
-      await film(5500);
-      await quiet('#live-stop');
-      await say('It filled up for more than a second before the first loss');
+      await say('With the same build on a board, it finds the line that wrote it');
+      await move(row('#crash mark', '/while/'));
+      await frame(400);
+      await say('What each task waits for, how full the queues are, who holds a mutex');
+      await click(`${objects}.firstElementChild`);
+      await scroll('crash', objects);
+      await frame(400);
+      await say('And how much of its stack each task has used');
+      await click(`${objects}.firstElementChild`);
+      await click(`${stacks}.firstElementChild`);
+      await scroll('crash', stacks);
       await frame(400);
     },
-    async hotspots() {
-      await begin();
-      await tell('busy');
-      await wait(500);
-      await say('The cache misses. Which function is behind it?');
-      await frame(150);
-      await click(one('#tab-cache'));
-      await click(one('[data-cache=spots]'));
-      await frame(60);
-      await move(one('#spots-find'));
-      await run('document.getElementById("spots-find").click()');
-      await say('60 short traces with the cache counters, shown faster');
-      const searching = () => run('document.body.dataset.busy !== undefined || !document.getElementById("spots-cancel").hidden');
-      const listed = () => run('document.querySelector("#spots-found tbody tr") !== null');
-      while (await searching() && !await listed()) {
-        await frame(15);
-        await wait(700);
+    async gallery() {
+      const files = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-demo-'));
+      await run('for (const id of ["demo-says", "demo-ring", "demo-pointer"]) document.getElementById(id).remove(); document.body.style.setProperty("height", "100vh", "important")');
+      await size(width, 860);
+      await load(sample('esp32c5-session.zip'));
+      await quiet(one('#fold'));
+      const views = [['memory', 'memory=live', 'variables'], ['memory', 'memory=changes', 'changes'], ['memory', 'memory=heap', 'heap'], ['trace', 'trace=calls', 'trace'], ['trace', 'trace=hot', 'hot-lines'], ['trace', 'trace=flame', 'flame-graph'], ['cache', 'cache=counters', 'cache'], ['cache', 'cache=spots', 'hotspots']];
+      for (const [tab, view, name] of views) {
+        await quiet(one(`#tab-${tab}`));
+        await quiet(one(`[data-${view}]`));
+        if (name === 'heap') await quiet(row('.heap-owners button', '/^s_queue$/'));
+        // The end of the trace is the stop itself, so the picture shows the app before it.
+        if (name === 'trace') await run(`(() => { const one = document.getElementById('trace-text'); const lines = one.textContent.split('\\n'); one.parentElement.scrollTop = one.scrollHeight * (lines.findLastIndex((line) => line.includes('weigh')) - 12) / lines.length; })()`);
+        await still(name);
       }
-      if (!await listed()) throw new Error('no suspect was found');
-      await say('The suspects. Now their calls are counted');
-      while (await searching()) {
-        await frame(50);
-        await wait(300);
+      await quiet(one('#close'));
+      await size(1000, 860);
+      await load(sample('heap-crash.zip'));
+      for (const [words, name] of [['The heap may be', 'heap-damage'], ['Queues, semaphores', 'objects'], ['Stack of each', 'stacks']]) {
+        const part = row('#crash details.reason', `/^${words}/`);
+        await run(`(() => { ${part}.open = true; ${part}.scrollIntoView(); ${part}.id = 'demo-${name}'; })()`);
+        await still(name, `#demo-${name}`);
       }
-      const [first, fills] = await run('[...document.querySelectorAll("#spots-found tbody tr:first-child td")].slice(0, 2).map((one) => one.textContent)');
-      await say(`${first} costs ${fills} line fills in each call`);
-      await frame(400);
-      await say('One click shows its code');
-      await click(one('#spots-found tbody button'));
-      await until('document.getElementById("listing").textContent.includes("from Hotspots")', 'there is no code');
-      await frame(400);
-      await tell('stop');
+      await quiet(one('#close'));
+      await size(1000, 1500);
+      const log = path.join(files, 'openocd.log');
+      fs.writeFileSync(log, failed);
+      await load(log);
+      await still('log', '#log-reasons');
+      fs.rmSync(files, { recursive: true });
     },
   };
 
@@ -303,17 +232,10 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
   await visit(`http://127.0.0.1:${server.address().port}/#key=demo`);
   await run(stage);
   await put();
-  try {
-    await scenes[scene]();
-  } catch (error) {
-    console.error(await run('document.body.innerText'));
-    throw error;
-  } finally {
-    // The chip is left running and OpenOCD is ended.
-    if (await run('!document.getElementById("session").hidden && document.getElementById("close").textContent === "End session"')) {
-      await quiet('[data-do="reset run"]');
-      await quiet('#close');
-    }
+  await scenes[scene]();
+  if (frames.length === 0) {
+    fs.rmSync(folder, { recursive: true });
+    return;
   }
   // All pictures share one palette. So a part that did not change has the same colours in
   // the next picture, and only the rest is stored.
