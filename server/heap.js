@@ -10,6 +10,13 @@ const fixed = { esp32c2: 1604, esp32c6: 1736, esp32h2: 1736 };
 const [head, tail] = [0xabba1234, 0xbaad5678]; // What heap poisoning writes around the data of a block.
 const hex = (value) => `0x${value.toString(16).padStart(8, '0')}`;
 
+// What heap poisoning wrote around the data of a block, or undefined if the app does not use it.
+function guardOf(bytes) {
+  if (bytes.readUInt32LE(0) !== head) return undefined;
+  const asked = bytes.readUInt32LE(4);
+  return { asked, good: asked <= bytes.length - 12 && bytes.readUInt32LE(8 + asked) === tail };
+}
+
 // The heaps with their blocks, or null if the app has not made them yet. `layout` has the places of
 // the fields of heap_t, which depend on the settings of the app. A heap whose blocks cannot be
 // followed to its end has a `problem` and the blocks up to there.
@@ -67,11 +74,8 @@ function readHeaps({ chip, ram, address }, list, layout) {
       }
       if (last) break;
       const block = { address: place + 8, size: length, free: isFree };
-      if (!isFree && word(block.address) === head) {
-        const asked = word(block.address + 4);
-        const behind = block.address + 8 + asked - address;
-        block.guard = { asked, good: asked <= length - 12 && ram.readUInt32LE(behind) === tail };
-      }
+      if (!isFree) block.guard = guardOf(ram.subarray(block.address - address, block.address - address + length));
+      if (!block.guard) delete block.guard;
       blocks.push(block);
       before = isFree;
       place = next;
@@ -246,4 +250,61 @@ function spoils(at, before, after) {
   return blocks(before).some((one) => own(one) || (one.guard?.good && bad.has(one.address)));
 }
 
-module.exports = { damageOf, findOwners, freedTwice, linked, readHeaps, spoils };
+// What a core dump file says about the heaps, or null if it does not have them. It has the data of the blocks
+// in use, but not the sizes between them. ESP-IDF follows the blocks of a heap and stops at the first size
+// that is wrong, so a task or a variable that points behind the last block shows that the heap is `broken`.
+// Only a task proves it, since a variable can point to a block that was freed. `before` are the
+// last blocks up to that place, the nearest first. `used` says that the app wrote to the last bytes of one.
+function savedHeap(pieces, symbols, tasks, layout) {
+  const near = 1 << 20; // The RAM of the chip has no larger gap. PSRAM is far away and is not looked at.
+  const list = symbols.find((one) => one.name === 'registered_heaps')?.address;
+  const own = pieces.findIndex(({ address, bytes }) => list >= address && list + 4 <= address + bytes.length);
+  if (own < 0 || !layout) return null;
+  let [from, to] = [pieces[own].address, pieces[own].address + pieces[own].bytes.length];
+  const inside = pieces.filter((one) => one.bytes.length >= 4 && one.address % 4 === 0).sort((one, other) => one.address - other.address);
+  for (const { address, bytes } of inside) if (address >= from && address <= to + near) to = Math.max(to, address + bytes.length);
+  for (const { address, bytes } of inside.toReversed()) if (address < from && address + bytes.length + near >= from) from = address;
+  const ram = Buffer.alloc(to - from);
+  for (const { address, bytes } of inside) if (address >= from && address + bytes.length <= to) bytes.copy(ram, address - from);
+  const word = (place) => (place % 4 === 0 && place >= from && place + 4 <= to ? ram.readUInt32LE(place - from) : 0);
+
+  const heaps = [];
+  for (let at = word(list); at && heaps.length < 32; at = word(at + layout.next)) heaps.push({ start: word(at + layout.start), end: word(at + layout.end), blocks: [] });
+  // The tasks come before the variables in the file, and the heaps after them, each from its start.
+  for (const { address, bytes } of pieces.slice(own + 1)) {
+    const heap = inside.some((one) => one.address === address) && heaps.find(({ start, end }) => address >= start && address + bytes.length <= end && address >= from && end <= to + near);
+    if (!heap || address < (heap.blocks.at(-1)?.address ?? 0)) continue;
+    heap.blocks.push({ address, size: bytes.length, free: false, guard: guardOf(bytes) });
+  }
+  const full = heaps.filter((heap) => heap.blocks.length);
+  if (!full.length) return null;
+  const behind = ({ blocks }) => blocks.at(-1).address + blocks.at(-1).size;
+  // What was allocated at the place where a heap ends in the file. Its size is not known.
+  const nexts = full.map((heap) => ({ address: behind(heap) + overhead, size: 8, free: false }));
+  findOwners({ ram, address: from }, [...full, { blocks: nexts }], symbols, tasks);
+
+  const about = (block) => {
+    const bytes = ram.subarray(block.address - from, block.address - from + block.size);
+    const text = /^[\x20-\x7e]{4,}/.exec(bytes.toString('latin1', 0, 200))?.[0] ?? null;
+    const last = bytes.readUInt32LE(bytes.length - 4);
+    // The allocator leaves the place of the block there when it was free before.
+    const used = block.guard ? !block.guard.good : last !== 0 && last !== block.address - 8;
+    return { address: block.address, size: block.size, owner: block.owner?.name ?? null, global: block.owner?.kind === 'global', used, text };
+  };
+  const spoiled = full.flatMap((heap) => heap.blocks).find((one) => one.guard?.good === false);
+  if (spoiled) return { broken: 'guard', at: spoiled.address + spoiled.size, before: [about(spoiled)], next: null, lost: [] };
+  const variables = symbols.filter(({ object, name, address, size }) => object && size <= 4096 && address >= from && address + size <= to && !/^(xIsrStack|task_stats)$/.test(name));
+  const found = full.map((heap, index) => {
+    const end = behind(heap);
+    const lost = (place) => place > end && place < heap.end;
+    const gone = tasks.filter((one) => lost(one.task));
+    const pointing = variables.filter(({ address, size }) => {
+      for (let at = address + (-address & 3); at + 4 <= address + size; at += 4) if (lost(word(at))) return true;
+      return false;
+    });
+    return { broken: gone.length ? 'proved' : pointing.length ? 'likely' : null, at: end, before: heap.blocks.slice(-4).reverse().map(about), next: nexts[index].owner?.name ?? null, lost: (gone.length ? gone : pointing).map(({ name }) => name).slice(0, 3) };
+  });
+  return found.find((one) => one.broken === 'proved') ?? found.find((one) => one.broken) ?? { broken: null, at: null, before: [], next: null, lost: [] };
+}
+
+module.exports = { damageOf, findOwners, freedTwice, linked, readHeaps, savedHeap, spoils };

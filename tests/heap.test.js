@@ -2,7 +2,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { damageOf, findOwners, freedTwice, linked, readHeaps, spoils } = require('../server/heap.js');
+const { damageOf, findOwners, freedTwice, linked, readHeaps, savedHeap, spoils } = require('../server/heap.js');
 const HeapView = require('../web/heap-view.js');
 const { layout, makeHeap } = require('./esp/heap.js');
 
@@ -188,4 +188,32 @@ test('the words on holes tell fragments from the largest free piece', () => {
   assert.match(of(500).text, /in one piece/);
   assert.match(of(100, 600, 300).text, /^40 % .* in 2 smaller holes .* one piece of 600 bytes/);
   assert.match(of(1, 9000).text, /^Less than 1 % .* in one smaller hole/);
+});
+
+test('a core dump that ends a heap too early shows the blocks to look at first', () => {
+  const { ram, heap, places } = makeHeap(base, list, sizes);
+  const part = (address, size) => ({ address, bytes: ram.subarray(address - base, address - base + size) });
+  const used = sizes.flatMap(([size, busy], index) => (busy ? [part(places[index], size)] : []));
+  const [first, second, third] = used;
+  ram.writeUInt32LE(first.address, 0x200);
+  ram.writeUInt32LE(second.address, 0x204);
+  first.bytes.fill('x');
+  const variable = (name, address) => ({ name, address: base + address, size: 4, object: true });
+  const symbols = [{ ...variable('registered_heaps', 0), address: list }, variable('s_name', 0x200), variable('s_other', 0x204)];
+  const task = { task: third.address, stack: 0, top: 0, end: 0, name: 'radio' };
+  const look = (blocks, tasks = [], more = symbols) => savedHeap([part(third.address, 16), part(base, 0x1100), ...blocks], more, tasks, layout);
+  const proved = look([first, second], [task]);
+  assert.deepEqual([proved.broken, proved.at, proved.lost], ['proved', second.address + second.bytes.length, ['radio']]);
+  assert.deepEqual(proved.before.map(({ owner, used: full }) => [owner, full]), [['s_other', false], ['s_name', true]], 'the nearest is first, and the full one is marked');
+  assert.match(proved.before[1].text, /^x+$/);
+  assert.equal(look(used, [task]).broken, null, 'a heap that is whole');
+  assert.deepEqual([look([first]).broken, look([first]).lost], ['likely', ['s_other']], 'a variable alone is no proof');
+  // The allocator leaves the place of a free block in its last word, and the app did not write that.
+  second.bytes.writeUInt32LE(second.address - 8, second.bytes.length - 4);
+  assert.equal(look([first, second], [task]).before[0].used, false);
+  [0xabba1234, 20, 0, 0, 0, 0, 0, 0xbaad0078].forEach((value, at) => first.bytes.writeUInt32LE(value, 4 * at));
+  assert.deepEqual([look(used).broken, look(used).before[0].owner], ['guard', 's_name']);
+  assert.equal(savedHeap([part(third.address, 16)], symbols, [task], layout), null, 'the usual core dump has no heap');
+  ram.writeUInt32LE(heap, heap + layout.next - base);
+  assert.ok(look(used), 'a list that goes round ends');
 });

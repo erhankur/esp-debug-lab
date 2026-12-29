@@ -168,6 +168,7 @@ async function readCalls(elf, symbols, tasks) {
       for (const { frame, near } of calls) {
         const at = found.code.findLast((one) => one.address <= near);
         if (near < at.address + at.word.length / 2) frame.at = at.address;
+        if (!frame.file && at.line) Object.assign(frame, { file: at.file, line: at.line });
       }
       const needed = (file) => new Set(found.code.filter((one) => one.file === file && one.line).flatMap(({ line }) => [line - 3, line - 2, line - 1, line]));
       functions.push({ ...found, sources: found.sources.map((one) => {
@@ -178,6 +179,22 @@ async function readCalls(elf, symbols, tasks) {
     }
   }));
   return functions;
+}
+
+// The instructions that store to a variable, as calls for readCalls, or those that take its address if
+// there are none. What reaches it only through a pointer is not among them.
+async function readStores(elf, name) {
+  const [stores, others] = [[], []];
+  let within = null;
+  for (const line of (await objdump('-d', elf)).split('\n')) {
+    within = /^[0-9a-f]+ <(.+)>:$/.exec(line)?.[1] ?? within;
+    const [, pc, what, to] = /^\s*([0-9a-f]+):\t[^\t]*\t(\S+)\t.*<([^>+]+)(?:\+0x[0-9a-f]+)?>$/.exec(line) ?? [];
+    if (to !== name) continue;
+    const place = { pc: parseInt(pc, 16), name: within, file: null, line: null };
+    if (/^(c\.)?s[bhw]$/.test(what)) stores.push(place);
+    else if (/^(c\.)?addi$|^mv$/.test(what)) others.push(place);
+  }
+  return stores.length ? stores : others;
 }
 
 // The instruction in each word, or null if objdump has no name for it. The words need not
@@ -224,4 +241,4 @@ function instructionText(row, address) {
   });
 }
 
-module.exports = { addressOf, codeInRam, placeOf, readCalls, readInstructions, readFunction, readSymbols, parseListing, readSource };
+module.exports = { addressOf, codeInRam, placeOf, readCalls, readInstructions, readFunction, readStores, readSymbols, parseListing, readSource };

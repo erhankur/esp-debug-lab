@@ -14,15 +14,20 @@ const refuse = (message) => Object.assign(new Error(message), { status: 400 });
 const numbers = { esp32c3: 5, esp32c2: 12, esp32c6: 13, esp32h2: 16, esp32p4: 18, esp32c61: 20, esp32c5: 23, esp32h21: 25, esp32h4: 28, esp32s31: 32 };
 const versionNote = 'ESP_CORE_DUMP_INFO'; // The name of the note that has them.
 
-// The notes of a core dump, which is an ELF file. The file can come from anywhere, so nothing is read
-// behind its end.
-function* notesIn(core) {
+// The parts of a core dump with this type, which is an ELF file. The file can come from anywhere, so
+// nothing is read behind its end.
+function* partsIn(core, type) {
   if (core.length < 52 || core.readUInt32BE(0) !== 0x7f454c46) return;
   const [table, count] = [core.readUInt32LE(28), core.readUInt16LE(44)];
   for (let at = table; at < table + count * 32 && at + 32 <= core.length; at += 32) {
-    if (core.readUInt32LE(at) !== 4) continue;
+    if (core.readUInt32LE(at) !== type) continue;
     const from = core.readUInt32LE(at + 4);
-    const notes = core.subarray(from, from + core.readUInt32LE(at + 16));
+    yield { address: core.readUInt32LE(at + 8), bytes: core.subarray(from, from + core.readUInt32LE(at + 16)) };
+  }
+}
+
+function* notesIn(core) {
+  for (const { bytes: notes } of partsIn(core, 4)) {
     for (let place = 0; place + 12 <= notes.length;) {
       const [name, size] = [notes.readUInt32LE(place), notes.readUInt32LE(place + 4)];
       const content = place + 12 + name + (-name & 3);
@@ -31,6 +36,18 @@ function* notesIn(core) {
       place = content + size + (-size & 3);
     }
   }
+}
+
+// The pieces of RAM in a core dump, in the order of the file. The buffers of the hardware trace come last
+// and can be there twice, so they are left out.
+function ramIn(core) {
+  const pieces = [...partsIn(core, 1)];
+  const trace = [...notesIn(core)].find((one) => one.name === 'ESP_RISCV_TRACE')?.content;
+  for (let at = 80; trace && at + 24 <= trace.length; at += 44) {
+    const last = pieces.findLastIndex(({ address, bytes }) => address === trace.readUInt32LE(at + 16) && bytes.length === trace.readUInt32LE(at + 20));
+    if (last >= 0) pieces.splice(last, 1);
+  }
+  return pieces;
 }
 
 // The chip that a core dump file is from, or null. The file is an ELF file or, as ESP-IDF writes it into
@@ -292,7 +309,7 @@ async function ask({ folder, core, more = '' }, options) {
 
 // What the hardware trace shows of a crash, as places in the code. `origin` has the instructions that gave
 // the bad value, `stack` the callers, and `last` the last calls and returns, the newest first. The callers
-// end where the trace is not sure of them. Of a loop the trace has the last pass.
+// end where the trace is not sure of them, and those in the ROM can be missing. Of a loop the trace has the last pass.
 function trailOf({ origin = [], stack = [], history = [] }) {
   const place = (site, more) => ({ ...frameOf(site), ...more });
   const isPlace = ({ site }) => /^0x[0-9a-f]+$/.test(site?.pc);
@@ -300,14 +317,14 @@ function trailOf({ origin = [], stack = [], history = [] }) {
   const value = (one) => (one.value ? `the value ${one.value}` : 'its value');
   // Something ran in between, and the trace cannot prove that the value survived it.
   const did = (one, word) => `This instruction ${one.crossed?.length ? 'probably ' : ''}${word}`;
-  const end = stack.findIndex((one) => one.unsure || !one.returns_to || !isPlace(one));
+  const end = stack.findIndex((one) => one.unsure);
   const steps = (all) => all.flatMap((one) => (one.kind === 'loop' ? steps(one.body ?? []) : [one]));
   return {
     origin: origin.filter((one) => !['unknown', 'pointer'].includes(one.kind)).flatMap((one) => [
       { site: one.site, note: `${did(one, 'gave')} ${one.register} ${value(one)}${one.address ? `, read from ${one.symbol ? `${one.symbol} at ` : ''}${one.address}` : ''}.` },
       { site: one.store, note: `${did(one, 'wrote')} ${value(one)} to ${one.address}, where it was read later.` },
     ]).filter(isPlace).map(({ site, note }) => place(site, { note })),
-    stack: stack.slice(0, end < 0 ? stack.length : end).map(({ site }) => place(site)),
+    stack: stack.slice(0, end < 0 ? stack.length : end).filter(isPlace).map(({ site }) => place(site)),
     last: steps(history).filter((one) => isPlace(one) && one.dest && ['call', 'return'].includes(one.kind)).slice(-12).reverse()
       .map(({ kind, site, dest, detail }) => place(site, { label: `${nameOf(site)} ${kind === 'call' ? 'called' : 'returned to'} ${nameOf(dest)}`, ...(detail && { note: `The ${detail}.` }) })),
   };
@@ -348,4 +365,4 @@ async function readPanic({ elf, chip, panic }) {
   return { tool: 'esp-idf-panic-decoder', text: (await run(tools(), ['-c', decoder, elf, chip], { input: panic })).trim() };
 }
 
-module.exports = { chipOf, coreOf, readBlocks, readDump, readPanic, ramCore, readTasks, romsOf, run, tools, traceOf };
+module.exports = { chipOf, coreOf, ramIn, readBlocks, readDump, readPanic, ramCore, readTasks, romsOf, run, tools, traceOf };

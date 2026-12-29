@@ -91,6 +91,27 @@ const Crash = {};
   };
 
   // `live` says that the chip is here, so that the reader can go on with it.
+  // What a core dump file says about the heap. It has no writer, so it names the blocks to look at first.
+  const saved = ({ heap, text }) => {
+    const { escape } = DebugWords;
+    const inHeap = /^Crash:.*(tlsf|multi_heap|heap)/m.test(text);
+    if (!heap) return inHeap ? '<small>The crash is in the heap, but this core dump does not have it. ESP-IDF saves it with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.</small>' : '';
+    const { broken, at, before, next, lost } = heap;
+    if (!broken) return Crash.freedTwice.test(text) ? '<details class="reason" open><summary>A block was freed twice.</summary><p>The heap in the core dump has no other damage. The calls of the task show the second free, not the first.</p></details>' : '';
+    const nameOf = ({ owner, global }) => (global ? `<code>${escape(owner)}</code>` : owner ? `a block of ${escape(owner)}` : 'a block without a known owner');
+    const names = lost.map(escape).join(', ');
+    const why = {
+      guard: `The guard of a block was overwritten. It ends at ${hex(at)}.`,
+      proved: `The blocks cannot be followed behind ${hex(at)}, but the heap goes on. The memory of ${lost.length > 1 ? 'the tasks' : 'the task'} ${names} is there.`,
+      likely: `The blocks end at ${hex(at)}, but ${names} ${lost.length > 1 ? 'point' : 'points'} behind that place. This can also be an old pointer to a block that was freed.`,
+    }[broken];
+    const first = before.find((one) => one.used);
+    const rows = before.map((one) => `<li>${one === first ? '<mark>Look here first</mark> ' : ''}${nameOf(one)}, ${one.size.toLocaleString('en')} bytes at ${hex(one.address)}${one.used ? `, ${broken === 'guard' ? 'its guard was overwritten' : 'used up to its end'}` : ''}${one.text ? `. It has the text <code>${escape(one.text)}</code>` : ''}</li>`).join('');
+    return `<details class="reason" open><summary>The heap ${broken === 'likely' ? 'may be' : 'is'} damaged, so the crash may come from other code than the one that crashed.</summary><p>${why}</p><h4>Blocks before that place, the nearest first</h4><ol>${rows}</ol>`
+      + `<small>Usually one of them was written past its end. This is a hint and no proof, because a core dump does not say who wrote.${next ? ` The block behind that place belongs to ${escape(next)}. Something may also have written before its start.` : ''}</small></details>`;
+  };
+  Crash.freedTwice = /block already marked as free|multi_heap_free multi_heap_poisoning\.c:\d+ \(head != NULL\)/;
+
   // In which task or interrupt some code ran.
   Crash.where = ({ task, core, interrupt }) => `${interrupt ? 'in an interrupt' : task ? `in the task ${DebugWords.escape(task)}` : 'in code of no known task'}${core === null || core === undefined ? '' : ` on core ${core}`}`;
 
@@ -103,7 +124,7 @@ const Crash = {};
     const hint = trace === 'used' || trace === 'unused' ? '' : trace === 'open' ? 'The app was recording a hardware trace, but nobody knows where it ends. ESP-IDF finishes it for a debugger if the app is built with CONFIG_ESP_RISCV_TRACE_OPENOCD and CONFIG_ESP_DEBUG_OCDAWARE.' : from === 'chip' && !traces ? '' : more;
     const missing = left === null ? 'Tasks can be missing, because the lists of FreeRTOS could not be read.' : left ? `${left} ${left === 1 ? 'task is' : 'tasks are'} missing, because the crash broke the lists of FreeRTOS or the stack is not in the internal RAM.` : '';
     const title = /^Crash: (.+)$/m.exec(text)?.[1] ?? text.split('\n')[0];
-    return `${damage ? damaged(damage, by, live) : ''}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>Core dump, with registers and tasks</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
+    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved(report) : ''}<details class="reason" open><summary>The app crashed. ${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>Core dump, with registers and tasks</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
   };
   Crash.sources = Object.keys(sources);
 
@@ -117,12 +138,17 @@ const Crash = {};
     if (!tasks.length) return;
     const isKnown = (one) => Number.isInteger(one);
     // Without code at the crash the callers in the core dump are a guess, and those in the trace are not.
+    // The callers in the core dump can also be wrong behind code in the ROM.
+    const hidden = (frames, trail) => isKnown(frames[0]?.at) && trail?.stack.some((one) => one.name && !frames.some(({ name }) => name === one.name));
     const placesOf = ({ frames, trail }) => [
       trail?.stack.length && !isKnown(frames[0]?.at) ? ['Calls of the task, from the hardware trace', [...frames.slice(0, 1).map((one) => ({ ...one, name: null })), ...trail.stack]] : ['Calls of the task', frames],
+      ['Code of the block to look at first', trail?.heap ?? []],
+      ...(hidden(frames, trail) ? [['Calls of the task, from the hardware trace', trail.stack]] : []),
       ['Where the bad value came from', trail?.origin ?? []], [lastCalls, trail?.last ?? []]].filter(([, all]) => all.length);
     // A crash at an address without code starts where the bad address came from.
     const firstOf = (one) => {
       const all = placesOf(one).flatMap(([, places]) => places);
+      if (one.trail?.heap?.length) return all.indexOf(one.trail.heap[0]);
       return isKnown(all[0]?.at) ? 0 : Math.max(0, all.indexOf([...one.trail?.origin ?? [], ...all].find((place) => isKnown(place.at))));
     };
     let task = tasks.find((one) => one.crashed) ?? tasks[0];

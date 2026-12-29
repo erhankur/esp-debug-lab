@@ -215,3 +215,17 @@ test('a block that was freed twice shows who freed it before', () => {
   assert.match(Crash.draw({ from: 'heap', damage: { kind: 'list', at: 0x40801000, text: null, block: null } }, true), /list of free blocks at 0x40801000.*data-writer="start"/);
   assert.match(page, /freed twice.*Freed before by work\(\) at main\/a\.c:5.*<li>release\(\) at main\/a\.c:9, in the task two on core 1/s);
 });
+
+test('the heap of a core dump file is a hint, and a crash in the heap says when it is missing', () => {
+  const draw = (heap, text = 'Crash: assert failed: tlsf_free (block already marked as free)') => Crash.draw({ from: 'file', tool: 'esp-coredump', text, ...(heap && { heap }) });
+  const block = { address: 0x40801000, size: 16, owner: 's_<b>x</b>', global: true, used: true, text: '<i>' };
+  const broken = { broken: 'proved', at: 0x40801010, before: [{ ...block, owner: null, global: false, used: false, text: null }, block], next: 'other', lost: ['radio'] };
+  assert.match(draw(broken), /heap is damaged.*behind 0x40801010.*the task radio is there.*<li>a block without a known owner.*<li><mark>Look here first<\/mark> <code>s_&lt;b>x.*used up to its end.*no proof/s);
+  assert.doesNotMatch(draw(broken), /<[bi]>/);
+  assert.match(draw({ ...broken, broken: 'likely' }), /may be damaged.*old pointer/s);
+  const whole = { broken: null, at: null, before: [], next: null, lost: [] };
+  assert.match(draw(whole), /freed twice/);
+  assert.doesNotMatch(draw(whole, 'Crash: Load access fault'), /freed twice|damaged/);
+  assert.match(draw(null), /CAPTURE_DRAM/);
+  assert.doesNotMatch(draw(null, 'Crash: Load access fault'), /CAPTURE_DRAM/);
+});

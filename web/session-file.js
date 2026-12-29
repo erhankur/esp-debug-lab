@@ -18,7 +18,7 @@ const SessionFile = {};
   const spoken = ['command', 'at', 'failed', 'output'];
 
   const traceParts = ['about', 'calls', 'code'];
-  const crashParts = ['from', 'tool', 'text', 'info', 'trace', 'left', 'damage', 'by'];
+  const crashParts = ['from', 'tool', 'text', 'info', 'trace', 'left', 'damage', 'by', 'heap'];
   const codeParts = ['tasks', 'functions'];
   const profileParts = ['about', 'hot', 'problem'];
   const paths = { commands: 'commands.json', log: 'openocd.log', uart: 'uart.jsonl', crash: 'crash.json', code: 'crash-code.json', core: 'coredump.elf', raw: 'trace/001.esptrace', trace: 'trace/001.json', profile: 'trace/profile.json', flame: 'trace/profile.speedscope.json', cache: 'cache.json', spots: 'cache-hotspots.json', variables: 'variables.json', heap: 'heap.json', ram: 'heap-ram.bin', changes: 'changes.json' };
@@ -175,6 +175,10 @@ const SessionFile = {};
   const isDamage = (one) => isObject(one) && has(one, { kind: (kind) => ['guard', 'size', 'head', 'link', 'list', 'twice'].includes(kind), at: isCount, text: maybe(isText),
     block: maybe((it) => isObject(it) && has(it, { address: isCount, size: maybe(isCount), name: maybe(isText), owner: maybe(isText) })) });
 
+  const isSaved = (one) => isObject(one) && has(one, { broken: (value) => [null, 'guard', 'proved', 'likely'].includes(value), at: maybe(isCount), next: maybe(isText), lost: texts,
+    before: (all) => Array.isArray(all) && all.every((it) => isObject(it) && has(it, { address: isCount, size: isCount, owner: maybe(isText), global: isBool, used: isBool, text: maybe(isText) })) })
+    && (one.broken === null || isCount(one.at));
+
   // The tasks of a crash and the code of their calls.
   function checkCode(one) {
     need(isObject(one));
@@ -182,7 +186,7 @@ const SessionFile = {};
     const areFrames = (all) => Array.isArray(all) && all.every((each) => isObject(each) && has(each, { pc: isCount, name: maybe(isText), code: maybe(isCount), at: maybe(isCount), label: maybe(isText), note: maybe(isText), ...line }));
     list(one.tasks, (it) => isObject(it) && isText(it.name) && isBool(it.crashed)
       && Array.isArray(it.registers) && it.registers.every((each) => isObject(each) && has(each, { name: isText, value: upTo(0xffffffff) }))
-      && areFrames(it.frames) && maybe((trail) => isObject(trail) && [trail.origin, trail.stack, trail.last].every(areFrames))(it.trail));
+      && areFrames(it.frames) && maybe((trail) => isObject(trail) && [trail.origin, trail.stack, trail.last].every(areFrames) && maybe(areFrames)(trail.heap))(it.trail));
     list(one.functions, (it) => isObject(it) && isText(it.name) && isCount(it.address)
       && Array.isArray(it.code) && it.code.length > 0 && it.code.every((each) => isObject(each) && has(each, { address: isCount, word: isText, text: isText, ...line }))
       && Array.isArray(it.sources) && it.sources.every((each) => isObject(each) && has(each, { file: isText, name: isText, text: maybe(isText), problem: maybe(isText) })));
@@ -259,7 +263,7 @@ const SessionFile = {};
     list(heard, (one) => isObject(one) && Number.isFinite(one.t) && isText(one.text));
     const uart = heard.map(({ t, text }) => ({ t, text }));
     const [said = null] = known.crash.map(([, text]) => parse(text));
-    need(said === null || (isObject(said) && (said.from === 'heap' ? isDamage(said.damage) : sources.includes(said.from) && isText(said.tool) && isText(said.text)) && has(said, { damage: maybe(isDamage), by: maybe(isWriter), info: maybe(isText), left: maybe(isCount), trace: maybe((value) => ['used', 'unused', 'open', 'none'].includes(value)) })));
+    need(said === null || (isObject(said) && (said.from === 'heap' ? isDamage(said.damage) : sources.includes(said.from) && isText(said.tool) && isText(said.text)) && has(said, { damage: maybe(isDamage), heap: maybe(isSaved), by: maybe(isWriter), info: maybe(isText), left: maybe(isCount), trace: maybe((value) => ['used', 'unused', 'open', 'none'].includes(value)) })));
     const only = (kind) => {
       need(known[kind].length < 2);
       return known[kind][0]?.[1];

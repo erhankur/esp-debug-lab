@@ -11,13 +11,13 @@ const CacheCounters = require('../web/cache-counters.js');
 const { CacheMonitor } = require('./cache.js');
 const VariableView = require('../web/variable-view.js');
 const { VariableMonitor, choose, valueOf, variableOf, withFields } = require('./variables.js');
-const { chipOf, coreOf, ramCore, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
-const { damageOf, findOwners, freedTwice, linked, readHeaps, spoils } = require('./heap.js');
+const { chipOf, coreOf, ramCore, ramIn, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
+const { damageOf, findOwners, freedTwice, linked, readHeaps, savedHeap, spoils } = require('./heap.js');
 const { follow, leave, watch, words } = require('./writer.js');
 const { readRom } = require('./rom.js');
 const { countCalls, entered, rank, takeSuspects } = require('./hotspots.js');
 const { readFunctions, readProfile, readTrace } = require('./trace.js');
-const { addressOf, codeInRam, placeOf, readCalls, readFunction, readSymbols } = require('./program.js');
+const { addressOf, codeInRam, placeOf, readCalls, readFunction, readStores, readSymbols } = require('./program.js');
 
 const idle = 15 * 60 * 1000;
 const atOnce = 4;
@@ -186,6 +186,22 @@ function createEsp(place) {
   async function explain(dump, symbols) {
     const { calls, ...report } = await readDump(dump);
     return { ...report, functions: await readCalls(dump.elf, symbols, report.tasks) };
+  }
+
+  // The same for a core dump that ESP-IDF made, with what it says about the heaps. The code that sets the
+  // variable of the block to look at first goes to the calls of the crashed task.
+  async function explainSaved(dump, symbols) {
+    const { calls, ...report } = await readDump(dump);
+    const core = Buffer.from(report.core, 'base64');
+    const { tasks = [], heap: layout } = await readTasks({ ...dump, core });
+    const heap = savedHeap(ramIn(core), symbols, tasks, layout);
+    const suspect = heap?.before.find((one) => one.used && one.global);
+    const crashed = report.tasks.find((one) => one.crashed);
+    if (suspect && crashed) {
+      const stores = (await readStores(dump.elf, suspect.owner).catch(() => [])).slice(0, 6);
+      if (stores.length) crashed.trail = { origin: [], stack: [], last: [], ...crashed.trail, heap: stores.map((one) => ({ ...one, note: `This code sets or uses ${suspect.owner}, which points to the block that may have been written past its end.` })) };
+    }
+    return { ...report, ...(heap && { heap }), functions: await readCalls(dump.elf, symbols, report.tasks) };
   }
 
   // The damage of the heap, or null. `twice` is the stack pointer of a crash that says that a block was
@@ -359,7 +375,7 @@ function createEsp(place) {
         const symbols = await readSymbols(elf);
         if (symbols.length === 0) throw refuse('This file has no symbols. Choose the ELF file of the application, not the .bin.');
         const file = core.readUInt32BE(0) === 0x7f454c46 ? { core } : { dump: core, kind: 'raw' };
-        const [report, place] = await Promise.all([explain({ folder, elf, chip, ...file }, symbols), placeOf(elf, String(name ?? ''), app)]);
+        const [report, place] = await Promise.all([explainSaved({ folder, elf, chip, ...file }, symbols), placeOf(elf, String(name ?? ''), app)]);
         return { from: 'file', chip, place, ...report };
       } finally {
         fs.rmSync(folder, { recursive: true, force: true });
@@ -375,7 +391,7 @@ function createEsp(place) {
       stayAwake();
       const { elf, folder, symbols, hash, target: chip } = found;
       const app = typeof dump === 'string' && /^[A-Za-z0-9+/=\n]+$/.test(dump) ? async () => {
-        return { from: 'dump', ...await explain({ folder, elf, chip, dump }, symbols) };
+        return { from: 'dump', ...await explainSaved({ folder, elf, chip, dump }, symbols) };
       } : null;
       if (app && !old) return app();
       // With the file of another build the crash would be looked for in the wrong place of the RAM.
