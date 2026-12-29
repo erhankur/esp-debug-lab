@@ -294,7 +294,7 @@ function createEsp(place) {
     const top = registers.readUInt32LE(8) - memory.address;
     for (let at = top + 12; !outside && top >= 0 && at < Math.min(top + 512, memory.ram.length - 3); at += 16) {
       const back = memory.ram.readUInt32LE(at);
-      if (!/^(multi_heap|heap_caps)_/.test(nameAt(symbols, back))) continue;
+      if (EspMap.at(chip, back) === 'ROM' || !nameAt(symbols, back - 2)) continue;
       from.writeUInt32LE(back - 2, 0);
       from.writeUInt32LE(at + 4 + memory.address, 8);
       outside = true;
@@ -629,10 +629,10 @@ function createEsp(place) {
       }));
       const read = (memory) => readTasks({ folder, elf, chip, core: ramCore(memory), fuses: memory.fuses });
       // Goes on with another place, from the start of the app again. The page shows it if its block is known.
-      const next = async (places) => {
+      const next = async (places, known = true) => {
         hunt.places = places;
         await begin();
-        return { writes, state: found.state, ...(places[0].block && { damage: places[0] }) };
+        return { writes, state: found.state, ...(known && places[0].block && { damage: places[0] }) };
       };
       const finish = async (by) => {
         await disarm(found);
@@ -669,7 +669,7 @@ function createEsp(place) {
       if (!stopped) return { writes, state: found.state };
       if (!last && others.length) {
         await disarm(found);
-        return next(others);
+        return next(others, others[0].kind !== 'link'); // Such a one is only a guess from a core dump.
       }
       const [by, ...earlier] = await Promise.all((twice ? hunt.frees : hunt.frees.slice(0, 1)).map(async (one) => callsAt(found, one.hit, one.memory, await read(one.memory))));
       // The call behind the overwritten address is lost.

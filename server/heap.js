@@ -295,12 +295,14 @@ function allocatorWords({ registers, frames }, pieces, symbols, text, inRom) {
   const stack = [];
   for (let at = sp; piece && at + 4 <= piece.address + piece.bytes.length && at < sp + 512; at += 4) stack.push(piece.bytes.readUInt32LE(at - piece.address));
   const caller = () => {
-    // A function keeps its return address in the last word of its frame.
-    const names = stack.filter((_, index) => index % 4 === 3).map((one) => symbols.find(({ address, size, object }) => !object && one > address && one <= address + size)?.name);
+    // It is in RA until the function calls another one, and in the last word of its frame.
+    const names = [registers.find((one) => one.name.toLowerCase() === 'ra')?.value, ...stack.filter((_, index) => index % 4 === 3)].map((one) => symbols.find(({ address, size, object }) => !object && one > address && one <= address + size)?.name);
     return names.find(Boolean) ?? '';
   };
-  const inside = /assert failed: \S+ \S*(tlsf|multi_heap)/.test(text) || (!frames.some((one) => /_walk/.test(one.name))
-    && (frames.some((one) => /^(tlsf|multi_heap)_/.test(one.name)) || (inRom(frames[0]?.pc) && /^(multi_heap|heap_caps|aligned_or_unaligned)_(?!walk)/.test(caller()))));
+  // These only look at the heap, which can be good then.
+  const looks = (name) => /^(tlsf|multi_heap|heap_caps)_\w*(walk|check|dump|info)/.test(name);
+  const inside = /assert failed: \S+ \S*(tlsf|multi_heap)/.test(text) ? !looks(/assert failed: (\S+)/.exec(text)[1]) : !frames.some((one) => looks(one.name))
+    && (frames.some((one) => /^(tlsf|multi_heap)_/.test(one.name)) || (inRom(frames[0]?.pc) && /^(multi_heap|heap_caps|aligned_or_unaligned)_/.test(caller()) && !looks(caller())));
   return inside ? [...registers.map((one) => one.value), ...stack] : [];
 }
 
@@ -342,7 +344,8 @@ function savedHeap(pieces, symbols, tasks, layout, { words = [], twice = false }
   const nexts = full.map((heap) => ({ address: behind(heap) + overhead, size: 12, free: false }));
   const places = [...new Set(words)].flatMap((place) => {
     const heap = full.find(({ blocks }) => blocks.some((one, index) => one.address + one.size - overhead === place && blocks[index + 1]?.address !== place + 2 * overhead));
-    return heap ? [{ heap, at: place + overhead }] : [];
+    // Behind the last block of a heap that is full is only its end.
+    return heap && place + 2 * overhead + 12 < heap.end ? [{ heap, at: place + overhead }] : [];
   });
   const stopped = places.length === 1 ? places[0] : null; // With more of them it is not known which one is bad.
   if (stopped && stopped.at !== behind(stopped.heap)) nexts.push({ address: stopped.at + overhead, size: 12, free: false });
@@ -375,11 +378,11 @@ function savedHeap(pieces, symbols, tasks, layout, { words = [], twice = false }
     const { heap: { blocks }, at } = stopped;
     const before = blocks.filter((one) => one.address < at).slice(-4).reverse().map(about);
     const last = at === behind(stopped.heap);
-    // Garbage in the size can look like a free block too.
-    const broken = twice && !(last && before.some((one) => one.used)) ? 'twice' : last ? 'stopped' : 'freed';
+    // Garbage in the size can look like a free block too. If more blocks follow, the size was good.
+    const broken = last ? 'stopped' : twice ? 'twice' : 'freed';
     // The crashed task has the address on its stack anyway, so only a variable says more.
     const { owner } = nexts.find((one) => one.address === at + overhead);
-    return { broken, at, before, next: owner?.kind === 'global' ? owner.name : null, lost: [], ...(twice && broken === 'stopped' && { again: true }) };
+    return { broken, at, before, next: owner?.kind === 'global' ? owner.name : null, lost: [], ...(twice && last && { again: true }) };
   }
   return proved ?? found.find((one) => one.broken) ?? { broken: null, at: null, before: [], next: null, lost: [] };
 }

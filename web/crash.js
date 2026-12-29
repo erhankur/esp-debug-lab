@@ -130,7 +130,8 @@ const Crash = {};
     const why = {
       guard: `The guard of a block was overwritten at ${hex(at)}.`,
       proved: `The blocks cannot be followed behind ${hex(at)}, but the heap goes on. The memory of ${lost.length > 1 ? 'the tasks' : 'the task'} ${names} is there.`,
-      stopped: `The app crashed in <code>malloc</code> or <code>free</code> at the memory behind ${hex(at)}. Either a block in front was written past its end, or something wrote there after it was freed.${heap.again ? ' It can also have been freed twice.' : ''}`,
+      stopped: heap.again ? `The block at ${hex(at + 4)} was marked as free when the app freed it. Either it was freed twice, or a block in front was written past its end.`
+        : `The app crashed in <code>malloc</code> or <code>free</code> at the memory behind ${hex(at)}. Either a block in front was written past its end, or something wrote there after it was freed.`,
       likely: `The blocks end at ${hex(at)}, but ${names} ${lost.length > 1 ? 'point' : 'points'} behind that place. This can also be an old pointer to a block that was freed.`,
     }[broken];
     const first = before.find((one) => one.used);
