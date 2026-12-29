@@ -31,7 +31,7 @@ function made(build) {
   };
   build({ put, list, queue, ram });
   const symbols = [['s_queue', 0xc00, 4], ['s_bits', 0x300, 40], ['pxReadyTasksLists', 0x600, 40]].map(([name, at, size]) => ({ name, address: base + at, size, object: true }));
-  return (free) => readObjects(tasks, [{ address: base, bytes: ram }], symbols, layout, report, free);
+  return (free, fields = layout, size = ram.length) => readObjects(tasks, [{ address: base, bytes: ram.subarray(0, size) }], symbols, fields, report, free);
 }
 
 test('a queue has its items in their order, also behind its end, and the tasks that wait', () => {
@@ -50,6 +50,19 @@ test('a queue has its items in their order, also behind its end, and the tasks t
   const page = Crash.draw({ from: 'file', tool: 'x', text: 'Crash: x', objects: [one] });
   assert.match(page, /s_queue.*Queue, full, 3 of 3 items.*two<\/span> waits for a free place.*data-look="0,1">&#60;b&#62;one.*work\(\).*a\.c:7.*3e 62 3c 00<\/code> <code class="text">&#62;b&#60;\./s);
   assert.doesNotMatch(page, /<b>one/);
+});
+
+test('what is not in the dump leads to no wrong object', () => {
+  const [at, items] = [base + 0x100, base + 0xe00];
+  const queued = made(({ put, queue }) => {
+    queue(at, { head: items, count: 2, length: 2, size: 4, u: [items + 8, items + 4] });
+    put(items, 0x11, 0x22);
+  });
+  assert.deepEqual([undefined, items - base, items - base + 4].map((size) => queued([], layout, size)[0].items.length), [2, 0, 1]);
+  const plain = { ...layout, queue: { ...layout.queue, type: null } };
+  const mutex = (receive) => made(({ queue }) => queue(at, { head: 0, count: 0, length: 1, size: 0, u: [tasks[1].task, 1], receive }))([], plain, 0x800);
+  assert.deepEqual(mutex().map((one) => [one.kind, one.recursive]), [['mutex', true]]);
+  assert.deepEqual(mutex([{ of: tasks[0] }]), [], 'the TCB of the waiting task is missing');
 });
 
 test('mutexes, semaphores, event groups and held spinlocks are told apart', () => {

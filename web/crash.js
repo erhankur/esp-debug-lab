@@ -305,6 +305,7 @@ const Crash = {};
     draw();
     // Goes to a call of a task.
     return (index, call) => {
+      if (!tasks[index]?.frames[call]) return;
       task = tasks[index];
       chosen = Math.max(0, placesOf(task).flatMap(([, places]) => places).indexOf(task.frames[call]));
       part('details').open = true;

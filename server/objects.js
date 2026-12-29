@@ -49,17 +49,23 @@ function readObjects(tasks, pieces, symbols, layout, report, free = []) {
     if (size === 0) {
       if (head === at) return { ...one, kind: 'semaphore' };
       if (head !== 0 || length !== 1) return null;
-      return { ...one, kind: 'mutex', recursive: type === null ? second > 1 : bytesAt(at + type, 1)?.[0] === 4, times: second, holder: count ? null : { task: known.get(first)?.name ?? null, ...placeOf(first, report) } };
+      return { ...one, kind: 'mutex', recursive: type === null ? second > 0 : bytesAt(at + type, 1)?.[0] === 4, times: second, holder: count ? null : { task: known.get(first)?.name ?? null, ...placeOf(first, report) } };
     }
     // `first` is the end of the items, and `second` the one that was read last.
     if (first !== head + length * size || write < head || write >= first || second < head || second >= first) return null;
-    const items = Array.from({ length: Math.min(count, itemsShown) }, (_, index) => bytesAt(head + (second - head + (index + 1) * size) % (length * size), Math.min(size, bytesShown))?.toString('hex')).filter(Boolean);
+    const items = [];
+    while (items.length < Math.min(count, itemsShown)) {
+      const bytes = bytesAt(head + (second - head + (items.length + 1) * size) % (length * size), Math.min(size, bytesShown));
+      if (!bytes) break;
+      items.push(bytes.toString('hex'));
+    }
     return { ...one, kind: 'queue', size, items };
   };
   const eventsAt = (at) => {
     const bits = word(at);
     const items = listAt(at + layout.events.list);
-    if (!items || bits === undefined || bits > flags.any || bytesAt(at + layout.events.fixed, 1)?.[0] > 1) return null;
+    // Right behind the first list of a queue is its second one.
+    if (!items || word(at + layout.events.list + 28) === 0xffffffff || bits === undefined || bits > flags.any || bytesAt(at + layout.events.fixed, 1)?.[0] > 1) return null;
     return { at, kind: 'events', bits, senders: [], receivers: waiting(items, ({ value }) => ({ bits: value & flags.any, all: Boolean(value & flags.all) })), lock: at + layout.events.lock };
   };
 
@@ -68,7 +74,7 @@ function readObjects(tasks, pieces, symbols, layout, report, free = []) {
     for (let at = address + (-address & 3); at + 8 <= address + bytes.length; at += 4) {
       const value = bytes.readUInt32LE(at - address);
       if (value === 0xffffffff) ends.add(at - 8);
-      else if (owners.has(value) && bytes.readUInt32LE(at - address + 4) - 1 >>> 0 < 100) held.set(at, owners.get(value));
+      else if (owners.has(value) && bytes.readUInt32LE(at - address + 4) - 1 >>> 0 < 255) held.set(at, owners.get(value));
     }
   }
   const lists = [...ends].filter((at) => listAt(at) && !within(free, at) && !kernel.test(symbols.find((one) => at >= one.address && at < one.address + one.size)?.name)).sort((one, other) => one - other);
