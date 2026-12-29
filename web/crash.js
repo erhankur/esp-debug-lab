@@ -108,7 +108,7 @@ const Crash = {};
   };
 
   // The way to the writer. `live` is 'board' if no chip is connected yet.
-  const search = (live, of, at = 0) => `<p><button data-writer="${of}" data-at="${at}">${live === 'board' ? 'Connect a board and find the code that wrote it' : 'Find the code that wrote it'}</button></p><small>${live === 'board' ? 'This needs a board with the same build. It' : 'This'} resets the chip and runs the app again, and works if the app does the same again at the same address.</small>`;
+  const search = (live, of, at = 0, twice = false) => `<p><button data-writer="${of}" data-at="${at}">${live === 'board' ? 'Connect a board and find' : 'Find'} ${twice ? 'who freed it before' : 'the code that wrote it'}</button></p><small>${live === 'board' ? 'This needs a board with the same build. It' : 'This'} resets the chip and runs the app again, and works if the app does the same again at the same address.</small>`;
 
   // What a core dump file says about the heap. It has no writer, so it names the blocks to look at first.
   // A board with the same build can find the writer.
@@ -117,12 +117,20 @@ const Crash = {};
     const inHeap = /^Crash:.*(tlsf|multi_heap|heap)/m.test(text);
     if (!heap) return inHeap ? '<small>The crash is in the heap, but this core dump does not have it. ESP-IDF saves it with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.</small>' : '';
     const { broken, at, before, next, lost } = heap;
-    if (!broken) return Crash.freedTwice.test(text) ? '<details class="reason" open><summary>A block was freed twice.</summary><p>No other damage was found in the saved blocks. A core dump does not have the free ones. The calls of the task show the second free, not the first.</p></details>' : '';
+    if (!broken) return Crash.freedTwice.test(text) ? `<details class="reason" open><summary>${/head != NULL/.test(text) ? 'The app freed an address where no block in use begins.' : 'A block was freed twice.'}</summary><p>No other damage was found in the saved blocks. A core dump does not have the free ones. ${/head != NULL/.test(text) ? 'Usually the block was freed before, or the pointer was changed after <code>malloc</code>.' : 'The calls of the task show the second free, not the first.'}</p></details>` : '';
     const nameOf = ({ owner, global }) => (global ? `<code>${escape(owner)}</code>` : owner ? `a block of ${escape(owner)}` : 'a block without a known owner');
+    if (broken === 'twice' || broken === 'freed') {
+      const twice = broken === 'twice';
+      return `<details class="reason" open><summary>${twice ? 'A block was freed twice.' : 'A block was used after it was freed, so the crash may come from other code than the one that crashed.'}</summary>${written(by, twice)}`
+        + `<p>${twice ? `The block at ${hex(at + 4)} was freed again although it was free. The calls of the task show the second free, not the first.` : `The app crashed in <code>malloc</code> or <code>free</code> at the free memory that begins at ${hex(at + 4)}. Usually something wrote there after it was freed.`}</p>`
+        + (next ? `<p><mark>Look here first</mark> <code>${escape(next)}</code> still points there.</p>` : '')
+        + (live && !by ? search(live, 'heap', at, twice) : '') + '</details>';
+    }
     const names = lost.map(escape).join(', ');
     const why = {
       guard: `The guard of a block was overwritten at ${hex(at)}.`,
       proved: `The blocks cannot be followed behind ${hex(at)}, but the heap goes on. The memory of ${lost.length > 1 ? 'the tasks' : 'the task'} ${names} is there.`,
+      stopped: `The app crashed in <code>malloc</code> or <code>free</code> at the memory behind ${hex(at)}. Either a block in front was written past its end, or something wrote there after it was freed.`,
       likely: `The blocks end at ${hex(at)}, but ${names} ${lost.length > 1 ? 'point' : 'points'} behind that place. This can also be an old pointer to a block that was freed.`,
     }[broken];
     const first = before.find((one) => one.used);

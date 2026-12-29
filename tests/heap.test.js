@@ -2,7 +2,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils } = require('../server/heap.js');
+const { allocatorWords, damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils } = require('../server/heap.js');
 const HeapView = require('../web/heap-view.js');
 const { layout, makeHeap } = require('./esp/heap.js');
 
@@ -227,9 +227,45 @@ test('a core dump that ends a heap too early shows the blocks to look at first',
   assert.equal(look([first], [task]).broken, 'guard');
   assert.deepEqual(savedPlaces(look([first], [task])), [{ kind: 'guard', at: first.address + 28 }], 'a guard says where it was overwritten');
   assert.deepEqual([look(used).broken, look(used).before[0].owner], ['guard', 's_name']);
+  first.bytes.fill(0).writeUInt32LE(0xbaad5678, first.bytes.length - 4);
+  assert.deepEqual([look(used).broken, look(used).at], ['guard', first.address], 'the guard in front was overwritten');
   assert.equal(savedHeap([part(third.address, 16)], symbols, [task], layout), null, 'the usual core dump has no heap');
   ram.writeUInt32LE(heap, heap + layout.next - base);
   assert.ok(look(used), 'a list that goes round ends');
+});
+
+test('a crash in the allocator leads to the block that it was at', () => {
+  const { ram, places } = makeHeap(base, list, sizes);
+  const part = (address, size) => ({ address, bytes: ram.subarray(address - base, address - base + size) });
+  const used = sizes.flatMap(([size, busy], index) => (busy ? [part(places[index], size)] : []));
+  const symbols = [{ name: 'registered_heaps', address: list, size: 4, object: true }, { name: 's_old', address: base + 0x200, size: 4, object: true }, { name: 'heap_caps_free', address: 0x42000000, size: 64 }];
+  const end = (one) => one.address + one.bytes.length;
+  const look = (word, more) => savedHeap([part(base, 0x1100), ...used], symbols, [], layout, { words: [0, word], ...more });
+  const hole = used.findIndex((one, index) => used[index + 1] && used[index + 1].address !== end(one) + 4);
+  ram.writeUInt32LE(end(used[hole]) + 4, 0x200);
+  const freed = look(end(used[hole]) - 4);
+  assert.deepEqual([freed.broken, freed.at, freed.next], ['freed', end(used[hole]), 's_old']);
+  assert.deepEqual(savedPlaces(freed).map(({ kind, at }) => [kind, at]), [['link', end(used[hole]) + 4]]);
+  assert.deepEqual(savedPlaces(look(end(used[hole]) - 4, { twice: true })), [{ kind: 'twice', at: end(used[hole]) }]);
+  const last = used.at(-1);
+  last.bytes.fill(0);
+  assert.equal(look(end(last) - 4).broken, 'stopped');
+  assert.equal(look(end(last) - 4, { twice: true }).broken, 'twice');
+  last.bytes.fill('x');
+  const stopped = look(end(last) - 4, { twice: true });
+  assert.equal(stopped.broken, 'stopped', 'text in the size can look like a free block');
+  assert.deepEqual(savedPlaces(stopped).at(-1).kind, 'link');
+  assert.equal(look(last.address - 8).broken, null, 'a block in use is no damage');
+
+  // Only a crash in the allocator counts, whose functions have no names in a new ROM.
+  const stack = { address: base + 0x4000, bytes: Buffer.alloc(64) };
+  stack.bytes.writeUInt32LE(0x42000010, 8);
+  const words = (frames, rom) => allocatorWords({ registers: [{ name: 'SP', value: stack.address }, { name: 'A0', value: 7 }], frames }, [stack], symbols, () => rom);
+  assert.equal(words([{ pc: 1, name: 'app' }], false).length, 0);
+  assert.deepEqual(words([{ pc: 1, name: 'wrong_name' }], true).slice(0, 5), [stack.address, 7, 0, 0, 0x42000010]);
+  assert.equal(words([{ pc: 1, name: 'block_next' }, { pc: 2, name: 'tlsf_free' }], false).length, 18);
+  stack.bytes.fill(0);
+  assert.equal(words([{ pc: 1, name: 'ets_delay_us' }], true).length, 0, 'other code in the ROM');
 });
 
 test('a wrong size that is still possible hides where the damage began', () => {

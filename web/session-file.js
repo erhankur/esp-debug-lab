@@ -175,7 +175,7 @@ const SessionFile = {};
   const isDamage = (one) => isObject(one) && has(one, { kind: (kind) => ['guard', 'size', 'head', 'link', 'list', 'twice'].includes(kind), at: isCount, text: maybe(isText),
     block: maybe((it) => isObject(it) && has(it, { address: isCount, size: maybe(isCount), name: maybe(isText), owner: maybe(isText) })) });
 
-  const isSaved = (one) => isObject(one) && has(one, { broken: (value) => [null, 'guard', 'proved', 'likely'].includes(value), at: maybe(isCount), next: maybe(isText), lost: texts,
+  const isSaved = (one) => isObject(one) && has(one, { broken: (value) => [null, 'guard', 'proved', 'likely', 'stopped', 'freed', 'twice'].includes(value), at: maybe(isCount), next: maybe(isText), lost: texts,
     before: (all) => Array.isArray(all) && all.every((it) => isObject(it) && has(it, { address: isCount, size: isCount, owner: maybe(isText), global: isBool, used: isBool, text: maybe(isText) })) })
     && (one.broken === null || isCount(one.at));
 

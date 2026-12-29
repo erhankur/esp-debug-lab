@@ -12,7 +12,11 @@ const hex = (value) => `0x${value.toString(16).padStart(8, '0')}`;
 
 // What heap poisoning wrote around the data of a block, or undefined if the app does not use it.
 function guardOf(bytes) {
-  if (bytes.readUInt32LE(0) !== head) return undefined;
+  if (bytes.readUInt32LE(0) !== head) {
+    // Without the head it is one of these blocks if the other guard still lies in its last bytes.
+    const end = bytes.lastIndexOf('7856adba', undefined, 'hex');
+    return end >= 8 && end > bytes.length - 20 ? { asked: end - 8, good: false, front: true } : undefined;
+  }
   const asked = bytes.readUInt32LE(4);
   if (asked > bytes.length - 12) return { asked, good: false };
   // The guard follows the bytes that were asked for, so it can lie in two words.
@@ -212,7 +216,7 @@ function pathOf(block, blocks) {
 }
 
 // Which guard of a block was overwritten, and where. If its size is wrong too, it is the one in front.
-const guardPlace = ({ address, size, guard }) => (guard.asked <= size - 12 ? { kind: 'guard', at: (address + 8 + guard.asked + (guard.bad ?? 0)) & ~3 } : { kind: 'head', at: address + 4 });
+const guardPlace = ({ address, size, guard }) => (guard.front ? { kind: 'head', at: address } : guard.asked <= size - 12 ? { kind: 'guard', at: (address + 8 + guard.asked + (guard.bad ?? 0)) & ~3 } : { kind: 'head', at: address + 4 });
 
 // The first damage in the heaps, or null. `at` is the damaged word and `kind` says what it is, the guard
 // or the size behind `block`, the head that heap poisoning puts before it, or the link of the freed `block`.
@@ -246,8 +250,11 @@ function earlier({ kind, at }, heaps) {
 // The same places in what `savedHeap` found. A block that is used up to its end comes first.
 function savedPlaces({ broken, at, before }) {
   if (broken === 'guard') return [{ kind: 'guard', at }];
+  if (broken === 'twice') return [{ kind: 'twice', at }];
+  const link = { kind: 'link', at: at + overhead, text: null, block: { address: at + overhead, size: null, free: true, owner: null, name: null } };
+  if (broken === 'freed') return [link];
   const ends = before.filter((one) => one.used).map((one) => one.address + one.size);
-  return broken ? [...new Set([...ends, at])].map((one) => ({ kind: 'size', at: one })) : [];
+  return broken ? [...[...new Set([...ends, at])].map((one) => ({ kind: 'size', at: one })), ...(broken === 'stopped' ? [link] : [])] : [];
 }
 
 // The block that the app wanted to free although it was free, or null. Its address is still on the
@@ -277,12 +284,29 @@ function spoils(at, before, after) {
   return blocks(before).some((one) => own(one) || (one.guard?.good && bad.has(one.address)));
 }
 
+// The words that a task had in its registers and at the top of its stack if it crashed in the allocator, or
+// else none. No file has the names of the ROM of a newer chip, so the calls that led there count too.
+function allocatorWords({ registers, frames }, pieces, symbols, inRom) {
+  const own = /^(tlsf|multi_heap|heap_caps)_/;
+  const sp = registers.find((one) => one.name.toLowerCase() === 'sp')?.value;
+  const piece = pieces.find(({ address, bytes }) => sp % 4 === 0 && sp >= address && sp < address + bytes.length);
+  const stack = [];
+  for (let at = sp; piece && at + 4 <= piece.address + piece.bytes.length && at < sp + 512; at += 4) stack.push(piece.bytes.readUInt32LE(at - piece.address));
+  const led = () => symbols.some(({ name, address, size }) => own.test(name) && stack.some((one) => one > address && one <= address + size));
+  if (!frames.some((one) => own.test(one.name)) && !(frames.some(({ pc }) => inRom(pc)) && led())) return [];
+  return [...registers.map((one) => one.value), ...stack];
+}
+
 // What a core dump file says about the heaps, or null if it does not have them. It has the data of the blocks
 // in use, but not the sizes between them. ESP-IDF follows the blocks of a heap and stops at the first size
 // that is wrong, so a task or a variable that points behind the last block shows that the heap is `broken`.
 // Only a task proves it, since a variable can point to a block that was freed. `before` are the
 // last blocks up to that place, the nearest first. `used` says that the app wrote to the last bytes of one.
-function savedHeap(pieces, symbols, tasks, layout) {
+// `words` are those of a crash in the allocator. It has the place of the header that it works on there, 4 bytes
+// before the end of the block in front. No used block at that place means that it `stopped` there. If more
+// blocks follow, the size was good, so the block was `freed` before and then written to. `twice` says that the
+// allocator found it free.
+function savedHeap(pieces, symbols, tasks, layout, { words = [], twice = false } = {}) {
   const near = 1 << 20; // The RAM of the chip has no larger gap. PSRAM is far away and is not looked at.
   const list = symbols.find((one) => one.name === 'registered_heaps')?.address;
   const own = pieces.findIndex(({ address, bytes }) => list >= address && list + 4 <= address + bytes.length);
@@ -309,6 +333,11 @@ function savedHeap(pieces, symbols, tasks, layout) {
   const behind = ({ blocks }) => blocks.at(-1).address + blocks.at(-1).size;
   // What was allocated at the place where a heap ends in the file. Its size is not known, so it gets the smallest one.
   const nexts = full.map((heap) => ({ address: behind(heap) + overhead, size: 12, free: false }));
+  const stopped = words.map((place) => {
+    const heap = full.find(({ blocks }) => blocks.some((one, index) => one.address + one.size - overhead === place && blocks[index + 1]?.address !== place + 2 * overhead));
+    return heap && { heap, at: place + overhead };
+  }).find(Boolean);
+  if (stopped && stopped.at !== behind(stopped.heap)) nexts.push({ address: stopped.at + overhead, size: 12, free: false });
   findOwners({ ram, address: from }, [...full, { blocks: nexts }], symbols, tasks);
 
   const about = (block) => {
@@ -332,7 +361,18 @@ function savedHeap(pieces, symbols, tasks, layout) {
     });
     return { broken: gone.length ? 'proved' : pointing.length ? 'likely' : null, at: end, before: heap.blocks.slice(-4).reverse().map(about), next: nexts[index].owner?.name ?? null, lost: (gone.length ? gone : pointing).map(({ name }) => name).slice(0, 3) };
   });
-  return found.find((one) => one.broken === 'proved') ?? found.find((one) => one.broken) ?? { broken: null, at: null, before: [], next: null, lost: [] };
+  const proved = found.find((one) => one.broken === 'proved');
+  if (stopped && !proved) {
+    const { heap: { blocks }, at } = stopped;
+    const before = blocks.filter((one) => one.address < at).slice(-4).reverse().map(about);
+    const last = at === behind(stopped.heap);
+    // Garbage in the size can look like a free block too.
+    const broken = twice && !(last && before.some((one) => one.used)) ? 'twice' : last ? 'stopped' : 'freed';
+    // The crashed task has the address on its stack anyway, so only a variable says more.
+    const { owner } = nexts.find((one) => one.address === at + overhead);
+    return { broken, at, before, next: owner?.kind === 'global' ? owner.name : null, lost: [] };
+  }
+  return proved ?? found.find((one) => one.broken) ?? { broken: null, at: null, before: [], next: null, lost: [] };
 }
 
-module.exports = { damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils };
+module.exports = { allocatorWords, damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils };

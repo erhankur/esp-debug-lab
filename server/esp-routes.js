@@ -12,7 +12,7 @@ const { CacheMonitor } = require('./cache.js');
 const VariableView = require('../web/variable-view.js');
 const { VariableMonitor, choose, valueOf, variableOf, withNames } = require('./variables.js');
 const { chipOf, coreOf, ramCore, ramIn, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
-const { damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils } = require('./heap.js');
+const { allocatorWords, damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils } = require('./heap.js');
 const { circlesOf, readWaits } = require('./waits.js');
 const { readObjects } = require('./objects.js');
 const { damagedTasks, lostReturn, stacksOf, taskPlaces } = require('./tcb.js');
@@ -28,6 +28,7 @@ const general = ['ra', 'sp', 'gp', 'tp', 't0', 't1', 't2', 'fp', 's1', ...Array.
   ...Array.from({ length: 10 }, (_, index) => `s${index + 2}`), 't3', 't4', 't5', 't6'];
 const mostWrites = 1000; // Each write halts the app for a moment, so a search for all of them ends here.
 const allocator = /^(tlsf|multi_heap)_/;
+const { freedTwice: freedAgain } = require('../web/crash.js');
 const shown = ['pc', ...general, 'mstatus', 'mtvec', 'mepc', 'mcause', 'mtval'];
 
 const refuse = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -228,13 +229,15 @@ function createEsp(place) {
     const core = Buffer.from(report.core, 'base64');
     const { tasks = [], heap: layout, objects: fields } = await readTasks({ ...dump, core });
     const pieces = ramIn(core);
-    const heap = savedHeap(pieces, symbols, tasks, layout);
+    const crashed = report.tasks.find((one) => one.crashed);
+    const heap = savedHeap(pieces, symbols, tasks, layout, {
+      words: crashed && allocatorWords(crashed, pieces, symbols, (pc) => EspMap.at(dump.chip, pc) === 'ROM'), twice: freedAgain.test(report.text),
+    });
     const spoiled = damagedTasks(tasks, pieces, symbols, new Set(report.tasks.map((one) => one.task)));
-    const block = heap?.before.find((one) => one.used);
+    const block = !['freed', 'twice'].includes(heap?.broken) && heap?.before.find((one) => one.used);
     const near = spoiled.find((one) => one.before)?.before;
     const suspect = block ? block.global && { name: block.owner, address: block.variable, why: 'which points to the block that may have been written past its end' }
       : near && { ...near, why: `which ${near.inside ? 'has' : 'lies just before'} the damaged TCB` };
-    const crashed = report.tasks.find((one) => one.crashed);
     if (suspect && crashed) {
       const stores = (await readStores(dump.elf, suspect.address).catch(() => [])).slice(0, 6);
       if (stores.length) crashed.trail = { origin: [], stack: [], last: [], ...crashed.trail, heap: stores.map((one) => ({ ...one, note: `This code sets or uses ${suspect.name}, ${suspect.why}.` })) };
@@ -285,7 +288,18 @@ function createEsp(place) {
     const unknown = !rom.exact && inRom;
     const from = Buffer.from(registers);
     if (unknown) from.writeUInt32LE(ra - 2, 0);
-    const above = !unknown || EspMap.at(chip, ra) !== 'ROM' ? (await readDump({ folder, elf, chip, core: ramCore(memory, { task, registers: from, revision: inRom ? revision : null, hash: sha.slice(0, 64) }) })).calls : [];
+    // The allocator calls more functions in the ROM. The first return address into the app ends the frames of the
+    // ROM, and a function keeps it in the last word of its frame.
+    let outside = !unknown || EspMap.at(chip, ra) !== 'ROM';
+    const top = registers.readUInt32LE(8) - memory.address;
+    for (let at = top + 12; !outside && top >= 0 && at < Math.min(top + 512, memory.ram.length - 3); at += 16) {
+      const back = memory.ram.readUInt32LE(at);
+      if (!/^(multi_heap|heap_caps)_/.test(nameAt(symbols, back))) continue;
+      from.writeUInt32LE(back - 2, 0);
+      from.writeUInt32LE(at + 4 + memory.address, 8);
+      outside = true;
+    }
+    const above = outside ? (await readDump({ folder, elf, chip, core: ramCore(memory, { task, registers: from, revision: inRom ? revision : null, hash: sha.slice(0, 64) }) })).calls : [];
     const calls = unknown ? [`${nameAt(rom.list, pc) ?? 'code in the ROM'}()`, ...above] : above;
     // An interrupt runs while a task is the current one, but it is not the code of this task.
     const interrupt = Boolean(own('port_uxInterruptNesting'));
@@ -462,7 +476,7 @@ function createEsp(place) {
         const { core, left } = coreOf(halted, symbols, hash, trace, more);
         const memory = { ...halted, sps: halted.live.map((one) => one?.readUInt32LE(8) ?? null) };
         const report = await explain({ folder, elf, chip, core }, symbols);
-        const twice = /block already marked as free|multi_heap_free multi_heap_poisoning\.c:\d+ \(head != NULL\)/.test(report.text) ? halted.ram.readUInt32LE(halted.frame - halted.address + 8) : null;
+        const twice = freedAgain.test(report.text) ? halted.ram.readUInt32LE(halted.frame - halted.address + 8) : null;
         const damage = await damaged(found, memory, core, more, twice);
         const pieces = [{ address: halted.address, bytes: halted.ram }];
         const stacks = stacksOf(more.tasks ?? [], pieces);

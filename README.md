@@ -18,7 +18,7 @@ More in the [pictures of the other features](images/README.md).
 
 - **Explain a crash**: the reason, the source line, the calls that led there, and the code and registers of each task.
 - **Analyse a crash from the field, without a board**: from a core dump file, or from a UART log with the registers and the stack.
-- **Find who damaged the heap**: the damaged block, and in many cases the line that wrote into it.
+- **Find who damaged the heap**: a block written past its end, used after it was freed or freed twice, and in many cases the line that did it.
 - **Find a deadlock**: which task waits for which mutex, who holds it, and the line where it waits. Also on a chip that you halt by hand.
 - **Find who overwrote a task (TCB) or a return address on the stack**: what was damaged, and the line that wrote it.
 - **Continue from a core dump on a board** with the same build, to find the line that did the damage.
