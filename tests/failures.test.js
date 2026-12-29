@@ -74,7 +74,7 @@ const marked = (scans, more) => {
 };
 
 test('each error of a command is named at the access that shows it', () => {
-  const names = ['busy', 'not supported', 'exception', 'wrong state', 'bus error', 'failed', 'failed'];
+  const names = ['busy', 'not supported', 'exception', 'wrong state', 'bus error', 'reserved', 'other'];
   for (const [at, name] of names.entries()) {
     const { recording, step, marks } = marked([readMemory(0, at + 1)], { failed: true });
     assert.deepEqual(marks, [['abstractcs', `cmderr ${at + 1}, ${name}`]]);
@@ -92,7 +92,7 @@ test('the proof is the error that made the step fail, and not a busy answer befo
 
 test('both errors of the system bus are named', () => {
   const bus = (data) => marked([[[2, 56, 2 << 17], [2, 57, 0x4000], [2, 60, 5], [1, 56, data], [0, 0, 0]].map(([op, address, value]) => ({ op, address, data: value }))], { failed: true });
-  assert.deepEqual(['timeout', 'bad address', 'wrong alignment', 'wrong size'].map((_, at) => bus(at + 1 << 12).marks[0][1]), ['sberror 1, timeout', 'sberror 2, bad address', 'sberror 3, wrong alignment', 'sberror 4, wrong size']);
+  ['timeout', 'bad address', 'wrong alignment', 'wrong size', 'reserved', 'reserved', 'other'].forEach((name, at) => assert.equal(bus(at + 1 << 12).marks[0][1], `sberror ${at + 1}, ${name}`));
   assert.deepEqual(bus(0x00402000).marks, [['sbcs', 'sberror 2, bad address and sbbusyerror, too fast']]);
   assert.deepEqual(bus(0x00400000).marks, [['sbcs', 'sbbusyerror, too fast']]);
   assert.equal(bus(0).marks.length, 0);

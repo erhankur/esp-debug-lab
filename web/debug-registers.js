@@ -39,7 +39,7 @@ const debugRegisters = {
     fields: [
       ['progbufsize', 28, 24, 'How many instructions fit into the program buffer.'],
       ['busy', 12, 12, 'The command is still going on.'],
-      ['cmderr', 10, 8, 'Why the command failed. 0 none, 1 busy, 2 not supported, 3 exception, 4 wrong state, 5 bus. Writing ones clears it.'],
+      ['cmderr', 10, 8, 'Why the command failed. 0 none, 1 busy, 2 not supported, 3 exception, 4 wrong state, 5 bus error, 7 other. 6 is reserved. Writing ones clears it.'],
       ['datacount', 3, 0, 'How many data registers there are.'],
     ],
   },
@@ -57,13 +57,13 @@ const debugRegisters = {
   sbcs: {
     about: 'Control of the system bus access. With it the debug module reads memory itself, even while the hart runs.',
     fields: [
-      ['sbbusyerror', 22, 22, 'The debugger was too fast.'],
+      ['sbbusyerror', 22, 22, 'The debugger was too fast. Writing one clears it.'],
       ['sbbusy', 21, 21, 'An access is still going on.'],
       ['sbreadonaddr', 20, 20, 'Writing sbaddress0 starts a read.'],
       ['sbaccess', 19, 17, 'The size. 2 is 32 bits.'],
       ['sbautoincrement', 16, 16, 'The address moves on after each access.'],
       ['sbreadondata', 15, 15, 'Reading sbdata0 starts the next read.'],
-      ['sberror', 14, 12, 'Why the access failed. 0 is no error, 2 is a bad address.'],
+      ['sberror', 14, 12, 'Why the access failed. 0 none, 1 timeout, 2 bad address, 3 wrong alignment, 4 wrong size, 7 other. 5 and 6 are reserved. Writing ones clears it.'],
     ],
   },
   dtmcs: {

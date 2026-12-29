@@ -12,13 +12,15 @@ const Failures = {};
       3: ['exception'],
       4: ['wrong state', 'The hart was not in the right state for this.'],
       5: ['bus error', 'It ended with a bus error.'],
-    }, other: 'The debug module gives no closer reason.' }],
+      7: ['other', 'The debug module gives no closer reason.'],
+    } }],
     sbcs: [{ name: 'sberror', shift: 12, mask: 7, codes: {
       1: ['timeout', 'The system bus did not answer in time.'],
       2: ['bad address', 'Nothing is at this address on the system bus.'],
       3: ['wrong alignment', 'The address does not fit the size of the access.'],
       4: ['wrong size', 'The system bus does not support this size.'],
-    }, other: 'The system bus gives no closer reason.' },
+      7: ['other', 'The system bus gives no closer reason.'],
+    } },
     { name: 'sbbusyerror', shift: 22, mask: 1, codes: { 1: ['too fast', 'The chip had not finished what came before.'] } }],
   };
 
@@ -40,9 +42,9 @@ const Failures = {};
         }
       } else if (answer?.op === 0) {
         const found = [];
-        for (const { name, shift, mask, codes, other } of holds[register]) {
+        for (const { name, shift, mask, codes } of holds[register]) {
           const code = open[name] = answer.data >>> shift & mask;
-          const [short, why] = codes[code] ?? ['failed', other];
+          const [short, why] = codes[code] ?? ['reserved', 'The debug specification gives this code no meaning.'];
           if (code) found.push({ name, code, short, why, proof: index, label: mask > 1 ? `${name} ${code}` : name });
         }
         if (found.length) marks.set(index, { errors: found });
