@@ -8,7 +8,7 @@
 
 ### Find out why it crashed
 
-![A crash in free, the damaged block, the line that wrote it, then the queues, mutexes and stacks](images/crash.gif)
+![A crash on a connected board, the damaged heap, the block with the text that was too long, and the line that wrote it](images/crash.gif)
 
 More in the [pictures of the other features](images/README.md).
 
@@ -60,7 +60,7 @@ More in the [pictures of the other features](images/README.md).
 
 1. Download a sample. Both come from a real ESP32-C5.
    - [esp32c5-session.zip](https://github.com/erhankur/esp-debug-lab/raw/master/samples/esp32c5-session.zip), a debug session with a bit of everything.
-   - [heap-crash.zip](https://github.com/erhankur/esp-debug-lab/raw/master/samples/heap-crash.zip), the crash of the second picture above.
+   - [heap-crash.zip](https://github.com/erhankur/esp-debug-lab/raw/master/samples/heap-crash.zip), the same crash as in the second picture above, from its core dump.
 2. Open <https://erhankur.github.io/esp-debug-lab/>, press **Open a file** and choose it.
 
 The first sample has all of this:

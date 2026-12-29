@@ -249,6 +249,7 @@ net.createServer((socket) => {
       if (text.includes('capture {resume}') && process.env.STAND_IN_HALTS) {
         setTimeout(() => {
           state = 'halted';
+          if (process.env.STAND_IN_HALTS === 'crash') points = [{ at: pc, size: '4', hard: true }]; // ESP-IDF does this where the app crashed.
           socket.write('type target_event event halted\r\n\x1atype target_state state halted\r\n\x1a');
         }, 100);
       }

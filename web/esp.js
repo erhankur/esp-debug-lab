@@ -38,6 +38,7 @@
   let before = null; // The registers at the halt before.
   const noPoints = { list: [], watched: 0, triggers: null };
   let points = noPoints; // The breakpoints that OpenOCD has.
+  let yours = new Set(); // Those that a command of this page set. ESP-IDF sets one where an app crashed.
   let tracing = false; // Whether OpenOCD has started a hardware trace.
   let fits; // Whether the ELF file is that of the app on the chip. It is null as long as nobody can say, and undefined without a file.
 
@@ -158,6 +159,7 @@
     showLevel();
     terminal.log(answer.log);
     state = answer.state;
+    if (/^bp\b/.test(command)) for (const { address } of answer.points.list) if (!points.list.some((one) => one.address === address)) yours.add(address);
     points = answer.points;
     if (answer.fits !== undefined) drawFit(answer.fits);
     if (answer.registers) drawNames(answer.registers);
@@ -200,6 +202,7 @@
     if (state && answer.state.core !== state.core) before = null;
     state = answer.state;
     if (state.running) return;
+    points = answer.points;
     seen = answer;
     if (fits !== undefined) drawFit(answer.fits);
   }
@@ -2053,6 +2056,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     state = answer.state;
     seen = before = null;
     points = noPoints;
+    yours = new Set();
     memory = null;
     meant = new Set();
     drawMemory();
@@ -2106,7 +2110,9 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       const unseen = !state.running && seen?.state.pc !== state.pc;
       if (unseen) await during(inspect);
       if (halted) {
-        $('happened').innerHTML = headline('Now', '', [null, coded(`${points.list.some((one) => one.address === state.pc) ? 'The chip reached your breakpoint' : 'The chip halted without a command'}, at ${place()}.`)]);
+        const point = points.list.some((one) => one.address === state.pc);
+        const why = !point ? 'The chip halted without a command' : yours.has(state.pc) ? 'The chip reached your breakpoint' : 'The app crashed';
+        $('happened').innerHTML = headline('Now', '', [null, coded(`${why}, at ${place()}.`)]);
       } else if (state.running) forget();
       if (halted || unseen || started) drawChip();
     } catch (error) {

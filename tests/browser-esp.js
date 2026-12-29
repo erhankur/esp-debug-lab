@@ -678,7 +678,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
   assert.equal(await run('document.getElementById("start").hidden'), false);
   if (!process.env.ESP_LIVE) {
     // Other chips have no cache monitor, and no Cache monitor tab.
-    Object.assign(process.env, { STAND_IN_TARGET: 'esp32c6', STAND_IN_CORE: '1' });
+    Object.assign(process.env, { STAND_IN_TARGET: 'esp32c6', STAND_IN_CORE: '1', STAND_IN_HALTS: 'crash' });
     await click('#close');
     await click('#find');
     await free('the search for another chip');
@@ -686,6 +686,13 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await free('the connection to another chip');
     delete process.env.STAND_IN_TARGET;
     delete process.env.STAND_IN_CORE;
+    delete process.env.STAND_IN_HALTS;
+    for (let times = 0; times < 2; ++times) {
+      if (await text('status') === 'Running') await command('halt');
+      await click('[data-do=resume]');
+      await free('the start of an app that crashes');
+      await until('/The app crashed, at 0x40800dbe/.test(document.getElementById("happened").textContent)', 'the page does not say that the app crashed');
+    }
     assert.equal(await run('document.getElementById("tab-cache").hidden'), true);
     // A chip with more than one core says which one the page shows.
     await command('halt');

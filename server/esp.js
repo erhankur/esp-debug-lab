@@ -608,7 +608,8 @@ class Esp extends OpenOcd {
         + `${fetchable ? `if {[catch {read_memory ${hex(this.state.pc)} 16 2} text]} { append out "code ?" } else { append out "code $text" }; ` : ''}set out`);
       const registers = [...answer.matchAll(/^(\S+) (?:\(\/\d+\): (0x\w+)|\?)/gm)].map(([, name, value]) => ({ name, value: value ? parseInt(value, 16) : null }));
       const code = /^code (0x\w+) (0x\w+)/m.exec(answer);
-      return { state: this.state, time, registers, code: code ? this.original(this.state.pc, [parseInt(code[1], 16), parseInt(code[2], 16)]) : null };
+      const points = await this.lookForPoints();
+      return { state: this.state, points, time, registers, code: code ? this.original(this.state.pc, [parseInt(code[1], 16), parseInt(code[2], 16)]) : null };
     });
   }
 

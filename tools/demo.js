@@ -1,9 +1,9 @@
 // Makes the pictures of the README and of images/README.md from the real page. It needs Chrome and
-// ImageMagick, and no board. `traffic` plays back what was recorded on an ESP32-C5, and the others
-// open the sessions in samples/.
+// ImageMagick. `traffic` plays back what was recorded on an ESP32-C5, and `gallery` opens the sessions
+// in samples/. `crash` needs an ESP32-C5 with tools/demo-app on it, after its command `station`.
 //
 //   node tools/demo.js traffic images/traffic.gif
-//   node tools/demo.js crash images/crash.gif
+//   node tools/demo.js crash images/crash.gif demo_app.elf
 //   node tools/demo.js gallery images
 'use strict';
 const { execFileSync } = require('node:child_process');
@@ -11,13 +11,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const [scene, output] = process.argv.slice(2);
+const [scene, output, elf] = process.argv.slice(2);
 process.argv.length = 2; // The driver of Chrome takes the next one as a folder for screenshots.
 const drive = require('../tests/chrome.js');
 const place = require('../tests/esp/place.js');
 const { createServer } = require('../server/server.js');
 
-const [width, height, strip] = scene === 'crash' ? [1100, 800, 60] : [1440, 960, 60]; // The strip under the page is for the words.
+const [width, height, strip] = [1440, 960, 60]; // The strip under the page is for the words.
 const server = createServer({ key: 'demo', ...(scene === 'traffic' && { place: place(path.join(drive.profile, 'esp')) }) });
 const sample = (name) => path.join(__dirname, '..', 'samples', name);
 const wait = (time) => new Promise((resolve) => { setTimeout(resolve, time); });
@@ -96,10 +96,10 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
     await run(`${find}.click()`);
     await free();
   };
-  const load = async (file) => {
+  const load = async (file, input = '#capture') => {
     const { root } = await send('DOM.getDocument');
-    const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#capture' });
-    await send('DOM.setFileInputFiles', { nodeId, files: [file] });
+    const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: input });
+    await send('DOM.setFileInputFiles', { nodeId, files: [path.resolve(file)] });
     await wait(1000);
     await free();
   };
@@ -110,9 +110,9 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
       await wait(60);
     }
   };
-  // Scrolls so that this element is at the top, with the pointer out of the way.
-  const scroll = async (id, find) => {
-    const [from, to] = await run(`(() => { const one = document.getElementById('${id}'); return [one.scrollTop, one.scrollTop + ${find}.getBoundingClientRect().top - one.getBoundingClientRect().top - 12]; })()`);
+  // Scrolls so that this element is `above` pixels below the top, with the pointer out of the way.
+  const scroll = async (id, find, above = 12) => {
+    const [from, to] = await run(`(() => { const one = document.getElementById('${id}'); return [one.scrollTop, one.scrollTop + ${find}.getBoundingClientRect().top - one.getBoundingClientRect().top - ${above}]; })()`);
     pointer.x = width * 0.85;
     await put();
     for (let part = 1; part <= 6; ++part) {
@@ -171,27 +171,38 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
       await frame(350);
     },
     async crash() {
-      const [damage, objects, stacks, report] = ['The heap may be', 'Queues, semaphores', 'Stack of each', 'The app crashed'].map((words) => row('#crash details.reason', `/^${words}/`));
-      await load(sample('heap-crash.zip'));
-      await run(`${report}.scrollIntoView()`);
-      await say('A core dump. The app crashed in free(), but the mistake is elsewhere');
+      await quiet(one('#find'));
+      await quiet(one('[data-board]'));
+      await load(elf, '#file');
+      await quiet(one('#fold'));
+      await say('This app crashes. Run it with the debugger attached');
+      await frame(150);
+      await click(one('[data-do="reset run"]'));
+      await until('/The app crashed/.test(document.getElementById("happened").textContent) && document.body.dataset.busy === undefined', 'the app did not crash');
+      await say('It crashed in free(), but the mistake is elsewhere');
+      await frame(300);
+      await click(one('#tab-memory'));
+      await click(one('[data-memory=heap]'));
+      await click(one('#heap-read'));
+      await say('The heap at that moment, block by block. One of them is damaged');
+      await scroll('memory', row('#heap-found *', '/^The size of a block at/'), 150);
       await frame(400);
-      await scroll('crash', damage);
-      await say('Lab finds the damaged block, and the text that ran past its end');
-      await move(row('#crash li', '/^Look here first/'));
-      await frame(350);
-      await say('With the same build on a board, it finds the line that wrote it');
+      await click(one('#heap-damage'));
+      await say('A text was longer than its block, and went over the header of the next one');
+      await frame(400);
+      await click(one('[data-heap]'));
+      await say('This is the block. It ends in the middle of the text');
+      await frame(400);
+      await click(one('#tab-crash'));
+      await say('One click finds the code that did it. The chip runs the app again');
+      await move(one('[data-writer]'));
+      await run(`${one('[data-writer]')}.click()`);
+      await frame(150);
+      await until('/Written by/.test(document.getElementById("crash-found").textContent) && document.body.dataset.busy === undefined', 'the line was not found');
+      await say('A name that is too long for its 16 bytes');
       await move(row('#crash mark', '/while/'));
-      await frame(400);
-      await say('What each task waits for, how full the queues are, who holds a mutex');
-      await click(`${objects}.firstElementChild`);
-      await scroll('crash', objects);
-      await frame(400);
-      await say('And how much of its stack each task has used');
-      await click(`${objects}.firstElementChild`);
-      await click(`${stacks}.firstElementChild`);
-      await scroll('crash', stacks);
-      await frame(400);
+      await frame(500);
+      await quiet(one('#close'));
     },
     async gallery() {
       const files = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-demo-'));
