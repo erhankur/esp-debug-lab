@@ -118,12 +118,12 @@ const Crash = {};
     const isKnown = (one) => Number.isInteger(one);
     // Without code at the crash the callers in the core dump are a guess, and those in the trace are not.
     const placesOf = ({ frames, trail }) => [
-      trail?.stack.length && !isKnown(frames[0]?.code) ? ['Calls of the task, from the hardware trace', [{ ...frames[0], name: null }, ...trail.stack]] : ['Calls of the task', frames],
+      trail?.stack.length && !isKnown(frames[0]?.at) ? ['Calls of the task, from the hardware trace', [...frames.slice(0, 1).map((one) => ({ ...one, name: null })), ...trail.stack]] : ['Calls of the task', frames],
       ['Where the bad value came from', trail?.origin ?? []], [lastCalls, trail?.last ?? []]].filter(([, all]) => all.length);
     // A crash at an address without code starts where the bad address came from.
     const firstOf = (one) => {
       const all = placesOf(one).flatMap(([, places]) => places);
-      return isKnown(all[0]?.code) ? 0 : Math.max(0, all.indexOf([...one.trail?.origin ?? [], ...all].find((place) => isKnown(place.at))));
+      return isKnown(all[0]?.at) ? 0 : Math.max(0, all.indexOf([...one.trail?.origin ?? [], ...all].find((place) => isKnown(place.at))));
     };
     let task = tasks.find((one) => one.crashed) ?? tasks[0];
     let chosen = firstOf(task);

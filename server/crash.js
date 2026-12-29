@@ -291,19 +291,24 @@ async function ask({ folder, core, more = '' }, options) {
 }
 
 // What the hardware trace shows of a crash, as places in the code. `origin` has the instructions that gave
-// the bad value, `stack` the callers, and `last` the last calls and returns, the newest first.
+// the bad value, `stack` the callers, and `last` the last calls and returns, the newest first. The callers
+// end where the trace is not sure of them. Of a loop the trace has the last pass.
 function trailOf({ origin = [], stack = [], history = [] }) {
   const place = (site, more) => ({ ...frameOf(site), ...more });
   const isPlace = ({ site }) => /^0x[0-9a-f]+$/.test(site?.pc);
   const nameOf = (one) => (one?.function ? `${one.function}()` : one?.pc);
   const value = (one) => (one.value ? `the value ${one.value}` : 'its value');
+  // Something ran in between, and the trace cannot prove that the value survived it.
+  const did = (one, word) => `This instruction ${one.crossed?.length ? 'probably ' : ''}${word}`;
+  const end = stack.findIndex((one) => one.unsure || !one.returns_to || !isPlace(one));
+  const steps = (all) => all.flatMap((one) => (one.kind === 'loop' ? steps(one.body ?? []) : [one]));
   return {
-    origin: origin.filter((one) => one.kind !== 'unknown').flatMap((one) => [
-      { site: one.site, note: `This instruction gave ${one.register} ${value(one)}${one.address ? `, read from ${one.symbol ? `${one.symbol} at ` : ''}${one.address}` : ''}.` },
-      { site: one.store, note: `This instruction wrote ${value(one)} to ${one.address}, where it was read later.` },
+    origin: origin.filter((one) => !['unknown', 'pointer'].includes(one.kind)).flatMap((one) => [
+      { site: one.site, note: `${did(one, 'gave')} ${one.register} ${value(one)}${one.address ? `, read from ${one.symbol ? `${one.symbol} at ` : ''}${one.address}` : ''}.` },
+      { site: one.store, note: `${did(one, 'wrote')} ${value(one)} to ${one.address}, where it was read later.` },
     ]).filter(isPlace).map(({ site, note }) => place(site, { note })),
-    stack: stack.filter(isPlace).map(({ site }) => place(site)),
-    last: history.filter((one) => isPlace(one) && one.dest && ['call', 'return'].includes(one.kind)).slice(-12).reverse()
+    stack: stack.slice(0, end < 0 ? stack.length : end).map(({ site }) => place(site)),
+    last: steps(history).filter((one) => isPlace(one) && one.dest && ['call', 'return'].includes(one.kind)).slice(-12).reverse()
       .map(({ kind, site, dest, detail }) => place(site, { label: `${nameOf(site)} ${kind === 'call' ? 'called' : 'returned to'} ${nameOf(dest)}`, ...(detail && { note: `The ${detail}.` }) })),
   };
 }

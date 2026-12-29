@@ -160,7 +160,11 @@ async function readCalls(elf, symbols, tasks) {
     for (let next = all.shift(); next; next = all.shift()) {
       const [address, calls] = next;
       const found = await readFunction(elf, symbols, address).catch(() => null);
-      if (!found) continue;
+      if (!found) {
+        // It is a name in the data and no function.
+        for (const { frame } of calls) delete frame.code;
+        continue;
+      }
       for (const { frame, near } of calls) {
         const at = found.code.findLast((one) => one.address <= near);
         if (near < at.address + at.word.length / 2) frame.at = at.address;

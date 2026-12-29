@@ -331,6 +331,14 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
     assert.deepEqual([await text('problem'), await text('origin')], ['', 'A saved session']);
     await seen();
     await shoot('dump-saved', false);
+    // Without a call in the core dump, or with one that leads into data, the callers of the trace count.
+    for (const frames of [[], [{ pc: 0x40801000, name: 's_buffer', code: 0x40801000 }]]) {
+      const site = { pc: 0x40800dbc, name: 'app_main', code: 0x40800dbc, at: 0x40800dbc };
+      const crash = { tasks: [{ name: 'main', crashed: true, registers: [], frames, trail: { origin: [], stack: [site], last: [] } }], functions: [{ name: 'app_main', address: site.pc, code: [{ address: site.pc, word: '0001', text: 'nop' }], sources: [] }] };
+      await run(`Crash.look(document.getElementById('crash-tasks'), ${JSON.stringify(crash)})`);
+      assert.equal(await run('document.querySelector("#crash-tasks .calls").textContent'), `${frames.length ? '0x40801000' : ''}app_main()`);
+      assert.match(await run('document.querySelector("#crash-tasks .now").textContent'), /40800dbc/);
+    }
     await click('#close');
     assert.deepEqual(await run('[document.getElementById("start").hidden, document.body.hasAttribute("data-bare")]'), [false, false]);
   } finally {

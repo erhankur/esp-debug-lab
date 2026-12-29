@@ -445,7 +445,8 @@ test('a crash is explained from the halted chip, or else from what the app print
     assert.deepEqual([traced.trace, traced.info], ['used', '']);
     // A step without a known writer is left out, and so is the fault itself.
     const place = { name: 'app_main', file: 'main/main.c', line: 3, code: 0x40800dbc };
-    assert.deepEqual(traced.tasks[0].trail, { origin: [{ pc: 0x40800dbe, ...place, note: 'This instruction gave ra the value 0x00000004, read from 0x40801000.', at: 0x40800dbe }], stack: [], last: [{ pc: 0x40800dbc, ...place, label: 'app_main() called 0x40000010', at: 0x40800dbc }] });
+    assert.deepEqual(traced.tasks[0].trail, { origin: [{ pc: 0x40800dbe, ...place, note: 'This instruction gave ra the value 0x00000004, read from 0x40801000.', at: 0x40800dbe }, { pc: 0x40800dbc, ...place, note: 'This instruction probably gave a0 its value.', at: 0x40800dbc }],
+      stack: [{ pc: 0x40800dbc, ...place, at: 0x40800dbc }], last: [{ pc: 0x40800dbc, ...place, label: 'app_main() called 0x40000010', at: 0x40800dbc }, { pc: 0x40800dbe, ...place, label: 'app_main() called 0x40000020', at: 0x40800dbe }] });
     write(true, 0);
     assert.match((await ask('crash', { id })).error, /before its first task/);
     // A chip that was only halted has not crashed.

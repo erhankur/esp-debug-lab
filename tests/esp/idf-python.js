@@ -25,9 +25,11 @@ if (options[0].endsWith('tasks.py')) {
   console.error('NOTE: this is for nobody');
   const tasks = [{ name: '<b>main</b>', crashed: true, registers: { pc: '0x40800dbe', mcause: 'not_available' }, frames: [{ pc: '0x40800dbe', function: 'app_main', file: 'main/main.c', line: 3 }, { pc: '0x00000004' }] }, { name: 'IDLE', tcb: '0x40803100', crashed: false, registers: {}, frames: [] }];
   const site = (pc) => ({ pc, function: 'app_main', file: 'main/main.c', line: 3 });
-  const history = [{ kind: 'call', site: site('0x40800dbc'), dest: { pc: '0x40000010' } }, { kind: 'fault', site: { pc: '0x00000004' }, dest: site('0x40800dbc') }];
-  const origin = [{ register: 'ra', kind: 'loaded', value: '0x00000004', address: '0x40801000', site: site('0x40800dbe') }, { register: 'sp', kind: 'unknown', site: site('0x40800dbc') }];
-  const report = { tasks, trace: core.includes('ESP_RISCV_TRACE') ? { status: 'decoded', cores: [{ crashed: true, anchor: 'match', history, origin }] } : null };
+  const history = [{ kind: 'call', site: site('0x40800dbe'), dest: { pc: '0x40000020' } }, { kind: 'loop', body: [{ kind: 'call', site: site('0x40800dbc'), dest: { pc: '0x40000010' } }] }, { kind: 'fault', site: { pc: '0x00000004' }, dest: site('0x40800dbc') }];
+  const origin = [{ register: 'ra', kind: 'loaded', value: '0x00000004', address: '0x40801000', site: site('0x40800dbe') }, { register: 'a0', kind: 'set', crossed: ['interrupt'], site: site('0x40800dbc') }, { register: 'sp', kind: 'unknown', site: site('0x40800dbc') }];
+  // The trace is not sure of the second caller, so those behind it do not count.
+  const stack = [{ site: site('0x40800dbc'), returns_to: '0x40800dbe' }, { site: site('0x40800dbe'), returns_to: '0x40800dc0', unsure: true }, { site: site('0x40800dbe'), returns_to: '0x40800dc0' }];
+  const report = { tasks, trace: core.includes('ESP_RISCV_TRACE') ? { status: 'decoded', cores: [{ crashed: true, anchor: 'match', history, origin, stack }] } : null };
   fs.writeFileSync(options[options.indexOf('--json') + 1], JSON.stringify(report));
   if (options.includes('-s')) fs.writeFileSync(options[options.indexOf('-s') + 1], `ELF of ${core}`);
   // The pc is the first register of the first note.
