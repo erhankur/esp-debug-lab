@@ -6,7 +6,7 @@
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
-const { batch, readMemory, readRegister, search } = require('./adapter.js');
+const { batch, clearError, readMemory, readRegister, search } = require('./adapter.js');
 
 const FakeCache = require('./cache.js');
 const FakeVariables = require('./variables.js');
@@ -157,7 +157,7 @@ function answer(text) {
   }
   if (command === 'mdw 0x0') {
     // The first register is one that the chip does not have.
-    for (const one of batch([...readRegister(0xc22, 3), ...readMemory(0, 3)])) fs.writeSync(log, transfer(one));
+    for (const one of batch([...readRegister(0xc22, 3), ...readMemory(0, 3), ...clearError])) fs.writeSync(log, transfer(one));
     fs.writeSync(2, 'Error: [esp32c5] Failed to read memory (addr=0x0)\n');
     return '1 ';
   }

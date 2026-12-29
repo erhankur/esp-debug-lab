@@ -515,6 +515,8 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 .leaf.joined > span:nth-child(2)::before { content: ""; position: absolute; left: 24px; top: 0; bottom: 0; border-left: 2px solid var(--edge); }
 .leaf.joined.top > span:nth-child(2)::before { top: 6px; }
 .leaf.joined.end > span:nth-child(2)::before { bottom: 6px; }
+/* An access that shows or clears an error has more to say, so its words get the room. */
+.leaf.marked { grid-template-columns: var(--when) minmax(max-content, 11fr) minmax(max-content, 9fr); }
 .leaf > :nth-child(3) { border-left: 1px solid var(--hair); }
 .leaf.usb > :nth-child(2), .leaf.mark > :nth-child(2) { grid-column: 2 / -1; }
 .leaf.usb > :nth-child(2) { display: flex; gap: 0 14px; padding-left: 50px; font-size: 12.5px; }
@@ -538,6 +540,14 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
   .leaf.usb :is(.gap, .purpose, .first) { display: none; }
   .leaf.usb > :nth-child(2) { padding-left: 24px; gap: 0 8px; }
   .leaf.usb .way { min-width: 76px; }
+}
+@container (max-width: 620px) {
+  .leaf.marked { grid-template-columns: 0 auto minmax(0, 1fr); font-size: 12px; }
+  .leaf.marked small { font-size: 12px; }
+  .leaf.marked > span { padding-inline: 6px; }
+  .leaf.marked > .when { padding: 0; }
+  .leaf.marked > span:nth-child(2) { padding-left: 12px; }
+  .leaf.marked .given { display: none; }
 }
 .esp .verb.write { color: var(--temporary); }
 

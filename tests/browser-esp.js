@@ -269,7 +269,20 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await click('#history button');
     await click('#next [data-step]');
     assert.match(await run('document.querySelector("#tree .chosen").textContent'), /read memory 0x00000000.*look here first/);
-    await shoot('esp-failure', false);
+    // The rows of the step say where the error was read and cleared, and Details leads there.
+    const proof = 'document.querySelector("#detail [data-item].to-step")';
+    assert.equal(await run(`${proof}.closest("p").textContent`), 'The chip answered with an exception. It cannot read this address now. Seen in abstractcs = 0x02000301, cmderr 3.');
+    await run(`${proof}.click()`);
+    assert.match(await run('document.querySelector("#tree .chosen").textContent'), /read abstractcs0x02000301 cmderr 3, exception$/);
+    assert.equal(await run('document.querySelector("#tree .chosen .failed").textContent'), 'cmderr 3, exception');
+    assert.match(await run('document.getElementById("tree").textContent'), /write abstractcs = 0x00000700 clear the error.*accepted/);
+    for (const width of [1440, 1200, 760, 390]) {
+      await size(width);
+      await run('document.querySelector("#tree .chosen").scrollIntoView({ block: "center" })');
+      assert.deepEqual(await run('[...document.querySelectorAll("#tree .marked > :not(.when)")].filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent)'), [], `the words are cut off at ${width}`);
+      await shoot(`esp-failure-${width}`, false);
+    }
+    await size(1440);
     // A good read and a bad one differ in the step that failed.
     await run('document.getElementById("line").value = "mdw 0x4"; document.getElementById("send").requestSubmit()');
     await free('the good read');

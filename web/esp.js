@@ -672,7 +672,9 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
       const part = tree.bundles[tree.bundleOf[ref]];
       const [place, many] = [part.items.indexOf(ref), part.items.length];
       const joined = many < 2 ? '' : ` joined${place === 0 ? ' top' : place === many - 1 ? ' end' : ''}`;
-      return line(`access ${groups[part.group].cause}${joined}`, 2, place === 0 ? clock(began(items[ref].from)) : '', sidesOf(items[ref]), place === many - 1 ? isOpen(kind, tree.bundleOf[ref]) : null, related.items.has(ref));
+      const marked = shown.failures.marks.has(ref);
+      const { register, write, data, answer } = items[ref];
+      return line(`access ${groups[part.group].cause}${joined}${marked ? ' marked' : ''}`, 2, place === 0 ? clock(began(items[ref].from)) : '', sidesOf(items[ref], ref), place === many - 1 ? isOpen(kind, tree.bundleOf[ref]) : null, related.items.has(ref), marked ? `${register} = ${hex(write ? data : answer.data)}` : '');
     }
     if (kind === kinds.elsewhere) {
       const { from } = tree.bundles[ref];
@@ -709,11 +711,17 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
     return text ? ` <code class="instruction">${escape(text)}</code>` : '';
   };
 
-  function sidesOf(item) {
+  // An error in the answer of an access. It has the colour of its step.
+  function errorWords({ failures: { steps, first, marks } }, index) {
+    const errors = marks.get(index)?.errors;
+    return errors ? ` <i class="${steps.get(first)?.proof === index ? 'failed' : 'tried'}">${errors.map((one) => `${one.label}, ${one.short}`).join(' and ')}</i>` : '';
+  }
+
+  function sidesOf(item, index) {
     if (item.k === 'access') {
       const refused = item.answer?.op ? `<i class="failed">${item.answer.op === 3 ? 'busy, asked too soon' : 'refused'}</i>` : null;
-      return [`<i class="verb ${item.write ? 'write' : 'read'}">${item.write ? 'write' : 'read'}</i> <b class="name-of">${escape(item.register)}</b>${item.write ? ` =${instruction(item)} ${word(item.data)}` : ''}`,
-        refused ?? (!item.answer ? 'not fetched' : item.write ? item.answer.op === null ? 'not looked at' : '<i class="ok">accepted</i>' : word(item.answer.data))];
+      return [`<i class="verb ${item.write ? 'write' : 'read'}">${item.write ? 'write' : 'read'}</i> <b class="name-of">${escape(item.register)}</b>${item.write ? `<span class="given"> =${instruction(item)} ${word(item.data)}</span>${shown.failures.marks.get(index)?.clears ? ' <small>clear the error</small>' : ''}` : ''}`,
+        refused ?? (!item.answer ? 'not fetched' : item.write ? item.answer.op === null ? 'not looked at' : '<i class="ok">accepted</i>' : `<span class="given">${word(item.answer.data)}</span>${errorWords(shown, index)}`)];
     }
     if (item.k === 'select') return [`<i class="verb">select</i> <b class="name-of">${escape(item.name)}</b>`, '<small>no answer needed</small>'];
     if (item.k === 'dtmcs') return ['<i class="verb read">read</i> <b class="name-of">dtmcs</b>', word(item.answer)];
@@ -871,8 +879,10 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
     const group = shown.groups[number];
     const mine = shown.stretches.filter((one) => one.group === number);
     const time = mine.reduce((sum, one) => sum + one.to - one.from, 0);
+    const { why, proof, label } = shown.failures.steps.get(number) ?? {};
+    const seen = proof === undefined ? '' : ` Seen in <button class="to-step" data-item="${proof}">${escape(shown.items[proof].register)} = ${hex(shown.items[proof].answer.data)}</button>, ${label}.`;
     return `<h3>${paint(group.text)}</h3><p class="fact">${resultOf(shown, group)}</p>
-${shown.failures.steps.has(number) ? `<p>${escape(shown.failures.steps.get(number).why)}</p>` : ''}<p>${EspTime.causes[group.cause]}. ${reasons[group.kind] ?? reasons[group.cause]}</p>
+${why ? `<p>${escape(why)}${seen}</p>` : ''}<p>${EspTime.causes[group.cause]}. ${reasons[group.kind] ?? reasons[group.cause]}</p>
 <p>It took <b>${span(time)}</b> with ${count(rounds(mine), 'round trip')}, which is ${percent(time / shown.time)} of the ${shown.file ? 'recording' : 'command'}.</p>
 ${ProgramBuffer.runs(group.items.map((index) => shown.items[index])).map((run) => `<h4>The program that the hart ran${run.count > 1 ? `, ${count(run.count, 'time')}` : ''}</h4>${ProgramBuffer.table(run.program)}<p${run.error ? ' class="failed"' : ''}>${run.outcome}</p>`).join('')}
 <h4>The USB transfers that carried it</h4>${transferLog(carriers({ group: number }))}${spoken(group.from, group.to)}`;

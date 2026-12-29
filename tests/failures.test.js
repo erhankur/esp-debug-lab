@@ -7,7 +7,7 @@ const test = require('node:test');
 const EspTree = require('../web/esp-tree.js');
 const Failures = require('../web/failures.js');
 const { Traffic } = require('../web/esp-traffic.js');
-const { batch, readMemory, readRegister } = require('./esp/adapter.js');
+const { batch, clearError, readMemory, readRegister } = require('./esp/adapter.js');
 
 const record = (scans, more) => ({ ...Object.assign(new Traffic({ lead: 1 }), { selected: 'dmi' }).take(batch(scans.flat())), kind: 'timing', failed: false, ...more });
 const look = (scans, more) => {
@@ -64,6 +64,63 @@ test('a busy answer does not hide the failure that came after it', () => {
   const recording = record([readMemory(0, 1), readMemory(0, 3)], { failed: true });
   const { steps, first } = Failures.find(recording);
   assert.equal(steps.get(first).short, 'exception');
+});
+
+// The accesses that show or clear an error, in their order.
+const marked = (scans, more) => {
+  const recording = record(scans, more);
+  const { marks, steps, first } = Failures.find(recording);
+  return { recording, step: steps.get(first), marks: [...marks].map(([index, { errors, clears }]) => [recording.items[index].register, clears ? 'clears' : errors.map((one) => `${one.label}, ${one.short}`).join(' and ')]) };
+};
+
+test('each error of a command is named at the access that shows it', () => {
+  const names = ['busy', 'not supported', 'exception', 'wrong state', 'bus error', 'failed', 'failed'];
+  for (const [at, name] of names.entries()) {
+    const { recording, step, marks } = marked([readMemory(0, at + 1)], { failed: true });
+    assert.deepEqual(marks, [['abstractcs', `cmderr ${at + 1}, ${name}`]]);
+    assert.equal(recording.items[step.proof].answer.data, (0x02000001 | (at + 1) << 8) >>> 0);
+  }
+});
+
+test('the proof is the error that made the step fail, and not a busy answer before it', () => {
+  const busy = { op: 1, address: 22, data: 0x02000101 };
+  const [address, rest] = [readMemory(0, 3).slice(0, 3), readMemory(0, 3).slice(3)];
+  const { recording, step, marks } = marked([address, rest.slice(0, 3), [busy], rest.slice(3)], { failed: true });
+  assert.deepEqual(marks.map(([, text]) => text), ['cmderr 1, busy', 'cmderr 3, exception']);
+  assert.equal(recording.items[step.proof].answer.data, 0x02000301);
+});
+
+test('both errors of the system bus are named', () => {
+  const bus = (data) => marked([[[2, 56, 2 << 17], [2, 57, 0x4000], [2, 60, 5], [1, 56, data], [0, 0, 0]].map(([op, address, value]) => ({ op, address, data: value }))], { failed: true });
+  assert.deepEqual(['timeout', 'bad address', 'wrong alignment', 'wrong size'].map((_, at) => bus(at + 1 << 12).marks[0][1]), ['sberror 1, timeout', 'sberror 2, bad address', 'sberror 3, wrong alignment', 'sberror 4, wrong size']);
+  assert.deepEqual(bus(0x00402000).marks, [['sbcs', 'sberror 2, bad address and sbbusyerror, too fast']]);
+  assert.deepEqual(bus(0x00400000).marks, [['sbcs', 'sbbusyerror, too fast']]);
+  assert.equal(bus(0).marks.length, 0);
+});
+
+test('a write clears an error only if one was read before it and all its bits are covered', () => {
+  const clear = (data) => clearError.map((one, at) => (at === 0 ? { ...one, data } : one));
+  const names = (...scans) => marked(scans).marks.map(([, text]) => text);
+  assert.deepEqual(names(readMemory(0, 3), clearError), ['cmderr 3, exception', 'clears']);
+  assert.deepEqual(names(readMemory(0, 3), clearError, clearError), ['cmderr 3, exception', 'clears']);
+  assert.deepEqual(names(readMemory(0), clearError), []);
+  assert.deepEqual(names(readMemory(0, 3), clear(0x400)), ['cmderr 3, exception']);
+});
+
+test('an answer that was not fetched, was refused or was busy shows and clears nothing', () => {
+  const recording = record([readMemory(0, 3), clearError], { failed: true });
+  const { steps, first, marks } = Failures.find(recording);
+  const at = [steps.get(first).proof, [...marks.keys()][1]];
+  const change = (index, answer) => [...Failures.find({ ...recording, items: recording.items.map((one, place) => (place === index ? { ...one, answer } : one)) }).marks.keys()];
+  for (const op of [2, 3]) assert.deepEqual([change(at[0], { op, data: 0x02000301 }), change(at[1], { op, data: 0 })], [[], [at[0]]]);
+  assert.deepEqual(change(at[0], undefined), []);
+});
+
+test('a failed step in a command that worked has its proof, but is not the one to look at', () => {
+  const recording = record([probe, readRegister(0x7b0)]);
+  const { steps, first } = Failures.find(recording);
+  assert.equal(first, null);
+  assert.deepEqual([...steps.values()].map((one) => recording.items[one.proof].answer.data), [0x02000301]);
 });
 
 test('a transfer that was taken in two calls did not fail', () => {

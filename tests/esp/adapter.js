@@ -104,5 +104,7 @@ const run = (command, error, { value, program } = {}) => [
 // Reads one register, or one word of memory by way of s0 and the program buffer, as OpenOCD does.
 const readRegister = (number, error = 0) => run(0x00220000 | number, error);
 const readMemory = (address, error = 0) => [...run(0x00231008, 0, { value: address }), ...run(0x00240000, error, { program: 0x00042483 })];
+// Clears the error of a command and looks whether it is gone.
+const clearError = [scan(2, 'abstractcs', 0x700), scan(1, 'abstractcs', 0x02000001), scan(0, '', 0)];
 
-module.exports = { batch, readMemory, readRegister, search };
+module.exports = { batch, clearError, readMemory, readRegister, search };
