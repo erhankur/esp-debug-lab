@@ -1,18 +1,49 @@
-"""Finds fields of structures and elements of arrays with the types that the ELF file has.
+"""Finds the functions of static variables, and fields and elements with the types that the ELF file has.
 
-GDB runs this file. `asked` has the address of each variable, its name and the steps from there to the
-part, which are names of fields and numbers of elements. Nothing is read from a chip.
+GDB runs this file. `asked` has a list of variables for each name that was typed. Each has its address,
+its name, its source file and the steps from there to the part, which are names of fields and numbers of
+elements. Nothing is read from a chip.
 """
 import json
 
 import gdb
 
 
-def variable(name, address):
+def lies_at(symbol, address):
+    """Whether this variable lies there. One that the compiler has removed lies nowhere."""
+    place = symbol.value().address
+    return place is not None and int(place) == address
+
+
+def blocks(file):
+    """The blocks of code of all functions in this source file."""
+    try:
+        gdb.execute(f"list '{file}':1,1", to_string=True)
+    except gdb.error:
+        pass  # The source may be missing, and GDB knows the file all the same.
+    place = gdb.decode_line()[1]
+    table = (place[0] if isinstance(place, tuple) else place).symtab
+    seen = set()
+    for line in (table.linetable() or []) if table and table.filename.split('/')[-1] == file else []:
+        block = gdb.block_for_pc(line.pc)
+        while block and not block.is_static and not block.is_global and block not in seen:
+            seen.add(block)
+            yield block
+            block = block.superblock
+
+
+def variable(name, address, file):
+    """The value of a variable, and the function that it is in."""
     for symbol in [*gdb.lookup_static_symbols(name), gdb.lookup_global_symbol(name)]:
-        if symbol and symbol.is_variable and int(symbol.value().address) == address:
-            return symbol.value()
-    raise ValueError(f'The ELF file has no debug information for {name}.')
+        if symbol and symbol.is_variable and lies_at(symbol, address):
+            return symbol.value(), None
+    for block in blocks(file) if file else []:
+        for symbol in block:
+            if symbol.name == name and symbol.addr_class == gdb.SYMBOL_LOC_STATIC and lies_at(symbol, address):
+                while not block.function:
+                    block = block.superblock
+                return symbol.value(), block.function.name
+    return None, None
 
 
 def fields(kind):
@@ -24,8 +55,9 @@ def fields(kind):
     return found
 
 
-def part(address, name, steps):
-    value, path = variable(name, address), name
+def part(value, path, steps):
+    if value is None:
+        raise ValueError(f'The ELF file has no debug information for {path}.')
     for step in steps:
         kind = value.type.strip_typedefs()
         if isinstance(step, int):
@@ -49,11 +81,12 @@ def part(address, name, steps):
     return {'address': int(value.address), 'size': value.type.sizeof}
 
 
-def answer(one):
+def answer(address, name, file, steps):
+    value, function = variable(name, address, file)
     try:
-        return part(*one)
+        return {'function': function, **(part(value, name, steps) if steps else {})}
     except ValueError as error:
-        return {'problem': str(error)}
+        return {'function': function, 'problem': str(error)}
 
 
-print('FIELDS ' + json.dumps([answer(one) for one in asked]))  # noqa: F821, the command line gives it.
+print('FIELDS ' + json.dumps([[answer(*one) for one in each] for each in asked]))  # noqa: F821, the command line gives it.

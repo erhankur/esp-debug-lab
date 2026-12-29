@@ -10,7 +10,7 @@ const EspMap = require('../web/esp-map.js');
 const CacheCounters = require('../web/cache-counters.js');
 const { CacheMonitor } = require('./cache.js');
 const VariableView = require('../web/variable-view.js');
-const { VariableMonitor, choose, valueOf, variableOf, withFields } = require('./variables.js');
+const { VariableMonitor, choose, valueOf, variableOf, withNames } = require('./variables.js');
 const { chipOf, coreOf, ramCore, ramIn, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
 const { damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils } = require('./heap.js');
 const { circlesOf, readWaits } = require('./waits.js');
@@ -516,7 +516,7 @@ function createEsp(place) {
         if (await compare(found) === false) throw refuse('This ELF file is not from the app on the chip. Choose the ELF file of the build that is flashed.');
         let place;
         try {
-          place = variableOf(await withFields(elf, symbols, [String(name)]), name, chip);
+          place = variableOf(await withNames(elf, symbols, [String(name)]), name, chip);
         } catch (error) {
           throw refuse(error.message);
         }
@@ -828,7 +828,7 @@ function createEsp(place) {
       let symbols;
       try {
         const asked = Array.isArray(names) ? names.slice(0, VariableView.most).filter((one) => typeof one === 'string') : [];
-        symbols = choose(names, await withFields(elf, found.symbols, asked), found.target);
+        symbols = choose(names, await withNames(elf, found.symbols, asked), found.target);
       } catch (error) {
         throw refuse(error.message);
       }

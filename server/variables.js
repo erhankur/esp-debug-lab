@@ -7,7 +7,6 @@ const { performance } = require('node:perf_hooks');
 const EspMap = require('../web/esp-map.js');
 const VariableView = require('../web/variable-view.js');
 const { run, tools } = require('./crash.js');
-const { addressOf } = require('./program.js');
 
 const period = 100;
 const again = 500; // The app is compared at most this often while it is not known.
@@ -22,33 +21,60 @@ const reasons = { halted: 'the chip is halted', other: 'another core is selected
 const has = (name, size) => `${name} has ${size === 1 ? '1 byte' : `${size} bytes`}.`;
 const inside = (name, size) => (size > 4 ? ` Name a part of it, such as ${name}.field or ${name}[0].` : '');
 
-// The symbols, and after them one for each of these names that is a field or an element of a variable,
-// such as s_wifi.connected or s_table[3].name.
-async function withFields(elf, symbols, names) {
-  const parts = names.filter((name) => name.length <= 1000 && /^[a-z_]\w{0,199}(\.[a-z_]\w{0,199}|\[\d{1,9}\]){1,20}$/i.test(name) && !symbols.some((one) => one.name === name)).map((name) => {
-    const [base, ...steps] = name.match(/\w+/g);
-    const whole = symbols.find((one) => one.name === base && one.address === addressOf(symbols, base));
-    return { name, whole, steps: steps.map((one) => (/^\d/.test(one) ? Number(one) : one)) };
-  }).filter(({ whole }) => whole?.object);
+// What can be typed: a variable, or a field or an element of it. The function or the file that it is
+// in can stand before it, as in GDB. Nothing before the :: means a global variable.
+const typed = /^((?:[\w.+-]{0,200}::){0,2})([a-z_]\w{0,199}(?:\.\d{1,9})?)((?:\.[a-z_]\w{0,199}|\[\d{1,9}\]){0,20})$/i;
+// The compiler puts a number behind the name of a static variable of a function, such as count.0.
+const inSource = (name) => name.replace(/\.\d+$/, '');
+
+// The symbols, with one for each of these names that is more than the name of a symbol, such as
+// s_table[3].name, or count and tick::count for a static variable of the function tick.
+async function withNames(elf, symbols, names) {
+  const parts = [];
+  for (const name of new Set(names)) {
+    const [, where, base, rest] = (name.length <= 1000 && typed.exec(name)) || [];
+    const all = base ? symbols.filter((one) => one.object && (one.name === base || inSource(one.name) === base)) : [];
+    const found = [...new Map(all.map((one) => [one.address, one])).values()];
+    if (found.length === 0 || (found.length === 1 && name === found[0].name)) continue;
+    parts.push({ name, base, found, where: where ? where.slice(0, -2).split('::') : [], steps: rest.match(/\w+/g)?.map((one) => (/^\d/.test(one) ? Number(one) : one)) ?? [] });
+  }
   if (parts.length === 0) return symbols;
-  const asked = JSON.stringify(parts.map(({ whole, steps }) => [whole.address, whole.name, steps]));
-  const output = await run({ python: 'riscv32-esp-elf-gdb', env: tools().env }, ['-nx', '-batch', '-iex', 'set auto-load off', '-ex', `python asked = ${asked}`, '-x', path.join(__dirname, 'fields.py'), elf], { task: 'read the types', name: 'debugger' });
+  const simple = ({ found, where, steps }) => found.length === 1 && !where.length && !steps.length;
+  const asked = parts.every(simple) ? [] : parts.map(({ found, steps }) => found.map((one) => [one.address, inSource(one.name), /^[\w.+-]+$/.test(one.file) ? one.file : null, steps]));
+  const answers = asked.length ? await askTypes(elf, asked) : [];
+  const named = parts.map(({ name, base, found, where }, index) => {
+    const list = found.map((one, at) => ({ ...one, function: null, ...answers[index]?.[at] }));
+    const fits = list.filter((one) => where.every((part) => (part ? part === one.file || part === one.function : !one.file)));
+    if (fits.length !== 1) {
+      const choices = labels(fits.length ? fits : list);
+      throw new Error(`${fits.length ? `The ELF file has ${fits.length} variables ${base}` : `${name} is not in the ELF file, but ${base} is`}. Type the one you mean: ${choices.slice(0, 8).join(', ')}${choices.length > 8 ? ` or ${choices.length - 8} more` : ''}.`);
+    }
+    if (fits[0].problem) throw new Error(fits[0].problem);
+    return { ...fits[0], name };
+  });
+  return [...symbols.filter((one) => !named.some(({ name }) => name === one.name)), ...named];
+}
+
+// What to type for each of these variables, as short as it can be while all are different.
+function labels(list) {
+  const ways = [(one) => `${one.function ?? one.file ?? ''}::${inSource(one.name)}`, (one) => `${[one.file, one.function].filter(Boolean).join('::')}::${inSource(one.name)}`, (one) => `${[one.file, one.function].filter(Boolean).join('::')}::${one.name}`];
+  return ways.map((way) => list.map(way)).find((all) => new Set(all).size === all.length) ?? list.map(ways[2]);
+}
+
+async function askTypes(elf, asked) {
+  const output = await run({ python: 'riscv32-esp-elf-gdb', env: tools().env }, ['-nx', '-batch', '-iex', 'set auto-load off', '-ex', `python asked = ${JSON.stringify(asked).replaceAll('null', 'None')}`, '-x', path.join(__dirname, 'fields.py'), elf], { task: 'read the types', name: 'debugger' });
   const line = output.split('\n').find((one) => one.startsWith('FIELDS '));
   if (!line) throw new Error('The debugger of ESP-IDF could not read the types in this ELF file.');
-  return [...symbols, ...JSON.parse(line.slice(7)).map(({ problem, address, size }, index) => {
-    if (problem) throw new Error(problem);
-    return { ...parts[index].whole, name: parts[index].name, address, size };
-  })];
+  return JSON.parse(line.slice(7));
 }
 
 // The variables with these names, or an error that says why one cannot be watched.
 function choose(names, symbols, target) {
   if (!Array.isArray(names) || names.length < 1 || names.length > most || !names.every((one) => typeof one === 'string' && one)) throw new Error(`Name one to ${most} variables.`);
   const list = names.map((name) => {
-    const found = symbols.filter((one) => one.name === name);
-    if (found.length === 0) throw new Error(`The ELF file has no variable ${name}. Type its exact name.`);
-    if (found.length > 1) throw new Error(`The ELF file has ${found.length} symbols with the name ${name}, so nobody knows which one is meant.`);
-    const [{ address, size, object, section }] = found;
+    const found = symbols.find((one) => one.name === name);
+    if (!found) throw new Error(`The ELF file has no variable ${name}. Type its exact name.`);
+    const { address, size, object, section } = found;
     if (!object) throw new Error(`${name} is no variable.`);
     if (size !== 4) throw new Error(`${has(name, size)} Only 4 bytes can be watched.${inside(name, size)}`);
     if (!sections.includes(section) || !VariableView.holds(target, address)) throw new Error(`${name} is not in the internal RAM where variables can be watched, or not at a multiple of 4.`);
@@ -60,10 +86,9 @@ function choose(names, symbols, target) {
 
 // Where a watchpoint can stand for the variable with this name, or an error that says why it cannot.
 function variableOf(symbols, name, target) {
-  const address = typeof name === 'string' && name ? addressOf(symbols, name) : null;
-  const found = symbols.find((one) => one.name === name && one.address === address);
+  const found = symbols.find((one) => one.name === name);
   if (!found?.object) throw new Error(`The ELF file has no variable ${name}. Type its exact name.`);
-  const { size } = found;
+  const { address, size } = found;
   if (![1, 2, 4].includes(size)) throw new Error(`${has(name, size)} Only 1, 2 or 4 bytes can be followed.${inside(name, size)}`);
   if (address % size !== 0 || EspMap.at(target, address, size) !== 'RAM') throw new Error(`${name} is not in the internal RAM, where the chip can watch it.`);
   return { address, size };
@@ -247,4 +272,4 @@ class VariableMonitor {
   }
 }
 
-module.exports = { VariableMonitor, choose, valueOf, variableOf, withFields };
+module.exports = { VariableMonitor, choose, valueOf, variableOf, withNames };

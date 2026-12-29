@@ -19,7 +19,7 @@
 
 **Look into the running app**
 
-- **Watch variables live** while the app runs, fields of a struct included.
+- **Watch variables live** while the app runs: global and static ones, also those inside a function, and fields of a struct.
 - **Find who changes a variable**, or halt when it becomes a certain value.
 - **See the heap**: every block, what it holds and who points to it.
 - **Trace instructions**: the last calls and instructions before a stop or a crash.

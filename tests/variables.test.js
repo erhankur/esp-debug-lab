@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Changes = require('../web/changes.js');
 const VariableView = require('../web/variable-view.js');
-const { VariableMonitor, choose, valueOf, variableOf, withFields } = require('../server/variables.js');
+const { VariableMonitor, choose, valueOf, variableOf, withNames } = require('../server/variables.js');
 const FakeVariables = require('./esp/variables.js');
 
 const wait = (time) => new Promise((resolve) => { setTimeout(resolve, time); });
@@ -29,12 +29,12 @@ async function watch({ target = 'esp32c5', words = '0x40801000=1,2,3,4,5,6,7,8 0
 
 test('only variables of 4 bytes in the RAM of the chip can be chosen', () => {
   const one = (name, address, more) => ({ name, address, size: 4, object: true, section: '.dram0.bss', ...more });
-  const symbols = [one('good', 0x40801000), one('data', 0x40801004, { section: '.dram0.data' }), one('same', 0x40801000), one('twice', 0x40801008), one('twice', 0x4080100c), one('run', 0x40801010, { object: false }),
+  const symbols = [one('good', 0x40801000), one('data', 0x40801004, { section: '.dram0.data' }), one('same', 0x40801000), one('run', 0x40801010, { object: false }),
     one('byte', 0x40801014, { size: 1 }), one('odd', 0x40801016), one('low', 0x40000000), one('rtc', 0x40801018, { section: '.rtc.bss' }), one('last', 0x4085fffc), one('past', 0x40860000), one('p4', 0x4ff15ac4)];
   const names = (...list) => () => choose(list, symbols, 'esp32c5');
   assert.deepEqual(names('good', 'data', 'last')(), [{ name: 'good', address: 0x40801000 }, { name: 'data', address: 0x40801004 }, { name: 'last', address: 0x4085fffc }]);
   assert.deepEqual(choose(['p4'], symbols, 'esp32p4'), [{ name: 'p4', address: 0x4ff15ac4 }]);
-  for (const [list, why] of [[[], /one to 4/], [['good', 'data', 'last', 'twice', 'odd'], /one to 4/], [[5], /one to 4/], [['goo'], /has no variable goo/], [['0x40801000'], /has no variable/], [['twice'], /2 symbols/], [['good', 'good'], /same variable/],
+  for (const [list, why] of [[[], /one to 4/], [['good', 'data', 'last', 'twice', 'odd'], /one to 4/], [[5], /one to 4/], [['goo'], /has no variable goo/], [['0x40801000'], /has no variable/], [['good', 'good'], /same variable/],
     [['good', 'same'], /same variable/], [['run'], /no variable/], [['byte'], /1 byte\./], [['odd'], /internal RAM/], [['low'], /internal RAM/], [['rtc'], /internal RAM/], [['past'], /internal RAM/], [['p4'], /internal RAM/]]) assert.throws(names(...list), why, String(list));
   assert.throws(() => choose('good', symbols, 'esp32c5'), /one to 4/);
   for (const target of ['esp32', 'constructor']) assert.throws(() => choose(['good'], symbols, target), /internal RAM/);
@@ -200,17 +200,45 @@ test('what the reader sees follows the kind, and nothing is drawn over a gap', (
 
 test('a watchpoint stands on a variable of 1, 2 or 4 bytes, and a value has to fit into it', () => {
   const of = (name, size, address = 0x40801000, more = {}) => ({ name, size, address, object: true, section: '.dram0.bss', ...more });
-  const symbols = [of('s_flag', 1, 0x40801003), of('s_count', 4), of('s_odd', 4, 0x40801006), of('s_list', 12), of('s_two', 4), of('s_two', 4, 0x40801010), of('app_main', 4, 0x42000000, { object: false }), of('s_table', 4, 0x42001000)];
+  const symbols = [of('s_flag', 1, 0x40801003), of('s_count', 4), of('s_odd', 4, 0x40801006), of('s_list', 12), of('app_main', 4, 0x42000000, { object: false }), of('s_table', 4, 0x42001000)];
   assert.deepEqual(variableOf(symbols, 's_flag', 'esp32c5'), { address: 0x40801003, size: 1 });
   assert.deepEqual(variableOf(symbols, 's_count', 'esp32c5'), { address: 0x40801000, size: 4 });
-  for (const [name, why] of [['s_odd', /internal RAM/], ['s_table', /internal RAM/], ['s_list', /12 bytes/], ['s_two', /2 things/], ['app_main', /no variable/], ['x', /no variable x/], [undefined, /no variable/]]) assert.throws(() => variableOf(symbols, name, 'esp32c5'), why);
+  for (const [name, why] of [['s_odd', /internal RAM/], ['s_table', /internal RAM/], ['s_list', /12 bytes/], ['app_main', /no variable/], ['x', /no variable x/], [undefined, /no variable/]]) assert.throws(() => variableOf(symbols, name, 'esp32c5'), why);
   assert.deepEqual([['0', 4], ['-1', 1], ['0xff', 1], [' 500 ', 2], ['-1', 4]].map(([text, size]) => valueOf(text, size)), [0, 255, 255, 500, 0xffffffff]);
   for (const [text, size] of [['256', 1], ['-129', 1], ['1; halt', 4], ['', 4], ['4294967296', 4]]) assert.equal(valueOf(text, size), NaN, text);
 });
 
 test('only a part of a known variable is looked up in the types', async () => {
   const symbols = [{ name: 's_wifi', address: 0x40801000, size: 36, object: true }, { name: 'state.0', address: 0x40801040, size: 4, object: true }, { name: 'main', address: 0x42000000, size: 9 }];
-  assert.equal(await withFields('none.elf', symbols, ['s_wifi', 'state.0', 'other.x', 'main.x', 's_wifi.x);quit()', 's_wifi->x', 's_wifi.', '[1]', '']), symbols);
+  assert.equal(await withNames('none.elf', symbols, ['s_wifi', 'state.0', 'other.x', 'main.x', 's_wifi.x);quit()', 's_wifi->x', 's_wifi.', '[1]', '']), symbols);
+  assert.deepEqual(variableOf(await withNames('none.elf', symbols, ['state']), 'state', 'esp32c5'), { address: 0x40801040, size: 4 }, 'the static variable of a function');
+});
+
+test('a static variable is found by its function or its file, and never guessed', async (t) => {
+  const { mkdtemp, writeFile, rm } = require('node:fs/promises');
+  const folder = await mkdtemp(require('node:path').join(require('node:os').tmpdir(), 'names-'));
+  t.after(() => rm(folder, { recursive: true }));
+  const [compiler, tools] = [require('node:util').promisify(require('node:child_process').execFile), require('../server/crash.js').tools()];
+  const file = (name) => require('node:path').join(folder, name);
+  await writeFile(file('one.c'), 'static int s_x; static struct { int a, b; } s_y; void tick(void) { static int n; static struct { int a, b; } sum; n++; sum.b += n; s_x++; s_y.b++; } void tock(void) { static int n; n--; { static int m; m++; } }');
+  await writeFile(file('two.c'), 'static int s_x; int s_y; void tick(void); void tock(void); void _start(void) { s_x++; s_y++; tick(); tock(); }');
+  try {
+    await compiler('riscv32-esp-elf-gcc', ['-g', '-O1', '-nostdlib', '-Wl,--section-start=.dram0.bss=0x40801000', '-o', file('a.elf'), file('one.c'), file('two.c')], tools);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return t.skip('The compiler of ESP-IDF is not here.');
+  }
+  const symbols = await require('../server/program.js').readSymbols(file('a.elf'));
+  const look = async (name) => (await withNames(file('a.elf'), symbols, [name])).find((one) => one.name === name)?.address;
+  const [first, second] = await Promise.all(['tick::n', 'one.c::tock::n'].map(look));
+  assert.deepEqual([first, second].sort(), symbols.filter((one) => /^n\./.test(one.name)).map((one) => one.address).sort());
+  assert.notEqual(first, second);
+  assert.equal(await look('m'), symbols.find((one) => /^m\./.test(one.name)).address);
+  assert.equal(await look('sum.b'), symbols.find((one) => /^sum\./.test(one.name)).address + 4);
+  assert.equal(await look('one.c::s_y.b'), symbols.find((one) => one.name === 's_y' && one.file).address + 4);
+  assert.equal(await look('::s_y'), symbols.find((one) => one.name === 's_y' && !one.file).address);
+  for (const [name, why] of [['n', /2 variables n\. .*: (tick::n, tock::n|tock::n, tick::n)\.$/], ['s_x', /one\.c::s_x, two\.c::s_x|two\.c::s_x, one\.c::s_x/], ['s_y', /(^|[ ,])::s_y/], ['tuck::n', /not in the ELF file, but n is.*tick::n/]]) await assert.rejects(look(name), why, name);
+  assert.equal(await look('tick::other'), undefined);
 });
 
 test('the writes of one line are added up, and its last one counts', () => {
