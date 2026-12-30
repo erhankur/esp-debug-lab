@@ -12,7 +12,7 @@ const nearly = 3e9; // The fastest counter seen needs ten seconds from here to i
 const hex = (value) => `0x${value.toString(16)}`;
 const now = () => performance.timeOrigin + performance.now();
 const cleared = 'the counters were nearly full, so ESP Debug Lab cleared them';
-const paused = { halted: 'the chip is halted', other: 'another core is selected in OpenOCD', off: 'the app has switched the counters off' };
+const paused = { halted: 'the target is halted', other: 'another core is selected in OpenOCD', off: 'the app has switched the counters off' };
 
 class CacheMonitor {
   constructor(esp, run = 1) {
@@ -159,7 +159,7 @@ class CacheMonitor {
   // Looks who uses the counters and switches them on if nobody does. This is part of a turn.
   async open() {
     const { state, controls, values } = await this.read();
-    if (state === 'halted') throw new Error('The chip is halted. Press Resume first, since the counters only count while the app runs.');
+    if (state === 'halted') throw new Error('The target is halted. Press Resume first, since the counters only count while the app runs.');
     if (state) throw new Error(`Select the core ${this.map.cores[0]} in OpenOCD first.`);
     const { units } = this.map;
     // Those that the app uses already are only read.

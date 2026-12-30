@@ -1,4 +1,4 @@
-// Finds the code that writes to a place in the RAM, with a watchpoint of the chip. A crash shows only
+// Finds the code that writes to a place in the RAM, with a hardware watchpoint. A crash shows only
 // what was damaged and nobody recorded who did it, so then the app runs again from its start.
 'use strict';
 const { setTimeout: delay } = require('node:timers/promises');

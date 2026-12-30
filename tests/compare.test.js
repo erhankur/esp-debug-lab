@@ -58,7 +58,7 @@ test('asking again until the chip is ready is no real difference', () => {
 });
 
 test('a hart that did not halt is a difference', () => {
-  const ask = (data) => ({ groups: [{ kind: 'control', text: 'ask the hart to halt', items: [0], from: 0 }], entries: [], items: [{ k: 'access', register: 'dmstatus', write: false, answer: { op: 0, data } }] });
+  const ask = (data) => ({ groups: [{ kind: 'control', text: 'request hart halt', items: [0], from: 0 }], entries: [], items: [{ k: 'access', register: 'dmstatus', write: false, answer: { op: 0, data } }] });
   assert.deepEqual(Compare.runs(ask(0x300), ask(0xc00)).rows, [{ a: 0, b: 0, reason: 'state' }]);
   assert.equal(Compare.runs(ask(0x300), ask(0x4303a2)).first, null);
 });

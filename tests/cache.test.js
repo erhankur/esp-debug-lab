@@ -27,7 +27,7 @@ test('the misses are line fills divided by accesses, and stalls change nothing',
 
 test('what nobody can know is no number', () => {
   assert.equal(between(c5(0, 1000, 20), c5(100, 900, 25)), null, 'the counters were cleared');
-  assert.equal(between(c5(0, 1000, 20), c5(100, 1500, 25, 0, { gap: 'the chip is halted' })), null);
+  assert.equal(between(c5(0, 1000, 20), c5(100, 1500, 25, 0, { gap: 'the target is halted' })), null);
   assert.equal(between(c5(100, 1000, 20), c5(100, 1500, 25)), null);
   // A full counter stands still, which is not the same as no accesses.
   const full = 2 ** 32 - 1;
@@ -165,7 +165,7 @@ test('halts, commands and resets begin a new interval', async () => {
   assert.equal(chip.controls[0], 0x30, 'the reset ended it');
   await monitor.sample();
   const { samples, paused } = monitor.report();
-  assert.deepEqual([paused, samples.map((one) => one.gap)], [null, [undefined, 'the chip is halted', 'a command was sent', undefined, 'the chip was reset', undefined]]);
+  assert.deepEqual([paused, samples.map((one) => one.gap)], [null, [undefined, 'the target is halted', 'a command was sent', undefined, 'the chip was reset', undefined]]);
   assert.equal(await monitor.stop(), true);
 });
 

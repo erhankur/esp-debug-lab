@@ -99,7 +99,7 @@ test('the program is complete in this folder', () => {
   const files = ['web', 'server', 'tests', 'tests/esp', 'tools'].flatMap((name) => fs.readdirSync(path.join(root, name)).map((one) => path.join(root, name, one)));
   for (const file of files) {
     assert.equal(fs.lstatSync(file).isSymbolicLink(), false, file);
-    if (!/^(web|server)/.test(path.relative(root, file))) continue;
+    if (!/^(web|server)/.test(path.relative(root, file)) || fs.statSync(file).isDirectory()) continue;
     const text = fs.readFileSync(file, 'utf8');
     assert.doesNotMatch(text, /\/(Users|home)\//, file);
     for (const [, name] of text.matchAll(/require\('(\.[^']+)'\)/g)) assert.ok(path.resolve(path.dirname(file), name).startsWith(root + path.sep) && fs.existsSync(path.resolve(path.dirname(file), name)), name);

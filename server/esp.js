@@ -51,7 +51,7 @@ function checkCommand(text, known) {
     if (open < 0) break;
   }
   if (open !== 0) throw new Error('The braces { } in this command do not match.');
-  if (/^(shutdown|exit)$/.test(first)) throw new Error('Use End session for this. It also lets a halted chip run again.');
+  if (/^(shutdown|exit)$/.test(first)) throw new Error('Use End session or End and resume at the top for this.');
   if (/^(log_output|espusbjtag)$/.test(first)) throw new Error('ESP Debug Lab reads both logs itself, so they stay where they are.');
   if (/\briscv_trace (start|stop)\b/.test(command)) throw new Error('Use the Instruction trace tab for this, so that ESP Debug Lab knows about the trace and shows it.');
   if (/^debug_level (?![234]$)/.test(command)) throw new Error('Use level 2, 3 or 4. Below 2, OpenOCD does not say what ESP Debug Lab needs to know.');
@@ -495,7 +495,7 @@ class Esp extends OpenOcd {
     return this.ask(async () => {
       const { name, pc, core } = await this.look();
       const cores = await this.within(this.send('set out {}; foreach one [target names] { append out "[$one curstate] " }; set out'));
-      if (name !== 'halted' || /running/.test(cores)) throw new Error('Halt the chip first. While the app runs, its memory changes during the read.');
+      if (name !== 'halted' || /running/.test(cores)) throw new Error('Halt the target first. While the app runs, its memory changes during the read.');
       const { live, fuses } = await this.around();
       return { ...await this.dump(address), fuses, live, core: core ?? 0, rom: EspMap.at(this.target, pc ?? 0) === 'ROM', sps: live.map((one) => one?.readUInt32LE(8) ?? null) };
     });
@@ -626,7 +626,7 @@ class Esp extends OpenOcd {
   // How long the instruction at this address is. Its lowest two bits say that.
   measure(address) {
     return this.ask(async () => {
-      if ((await this.look()).running) throw new Error('Halt the chip first.');
+      if ((await this.look()).running) throw new Error('Halt the target first.');
       const { failed, answer } = await this.record(`read_memory ${hex(address)} 16 1`);
       if (failed) throw new Error(`OpenOCD could not read the memory at ${hex(address)}.`);
       return (this.original(address, [parseInt(answer, 16)])[0] & 3) === 3 ? 4 : 2;
@@ -711,7 +711,7 @@ class Esp extends OpenOcd {
         await this.turn;
         const { list, watched } = this.points;
         if (this.trace && !await this.dropTrace()) left.push('OpenOCD could not stop the hardware trace. Reset the chip before you use it.');
-        if (list.length + watched > 0 && !await this.clean()) left.push('OpenOCD could not remove every breakpoint, so the chip was left halted. Reset it before you use it.');
+        if (list.length + watched > 0 && !await this.clean()) left.push('OpenOCD could not remove every breakpoint, so the target was left halted. Reset it before you use it.');
         if (left.length === 0) {
           await Promise.race([this.send('catch {if {[[target current] curstate] eq "halted"} resume}'), delay(3000)]);
         }

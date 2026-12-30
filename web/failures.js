@@ -55,8 +55,8 @@ const Failures = {};
   }
 
   // Why the chip stopped with an exception, as far as the step tells.
-  const exception = (group) => (group.kind === 'memory' ? `The chip answered with an exception. It cannot ${group.store ? 'write' : 'read'} this address now.`
-    : group.kind === 'register' ? 'The chip answered with an exception. Most likely it does not have this register.' : 'The program that OpenOCD ran on the chip stopped with an exception.');
+  const exception = (group) => (group.kind === 'memory' ? `The target answered with an exception. It cannot ${group.store ? 'write' : 'read'} this address now.`
+    : group.kind === 'register' ? 'The target answered with an exception. Most likely it does not have this register.' : 'The program that OpenOCD ran on the target stopped with an exception.');
 
   // What went wrong in a step, or null. `busy` means that OpenOCD was only too fast, `code` is
   // the number that the chip gave, and `proof` is the access that showed it.

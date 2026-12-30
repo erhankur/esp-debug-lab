@@ -8,8 +8,8 @@ const EspTime = {};
   // probably did, such as in the sleep of a reset script.
   const longPause = 5000;
   const causes = {
-    watchdogs: 'Switching watchdogs off',
-    control: 'Halting, running, asking for the state',
+    watchdogs: 'Watchdog disable',
+    control: 'Target execution control',
     registers: 'Registers',
     triggers: 'Breakpoint units',
     memory: 'Memory',
@@ -19,7 +19,7 @@ const EspTime = {};
     openocd: 'OpenOCD before and after the traffic',
     pause: 'Pauses without traffic',
   };
-  const kinds = { wait: 'Waiting for the answer', work: 'OpenOCD preparing and sending', pause: 'Pauses without traffic',
+  const kinds = { wait: 'Response wait time', work: 'Host processing', pause: 'Pauses without traffic',
     out: 'In calls that send', in: 'In calls that read', control: 'In calls that set up the adapter', between: 'Between the calls' };
 
   const causeOf = ({ groups, entries, tree }, entry) => {

@@ -442,12 +442,12 @@ class Work {
         this.fresh = true;
       }
       this.before.push(index);
-      const ask = data >>> 31 ? 'ask the hart to halt' : data >>> 30 & 1 ? 'ask the hart to run' : null;
+      const ask = data >>> 31 ? 'request hart halt' : data >>> 30 & 1 ? 'request hart resume' : null;
       if (!ask && !(data >>> 1 & 1) && now?.kind === 'control') now.items.push(...this.before.splice(0));
       else this.begin('control', 'control', ask ?? (data >>> 1 & 1 ? 'reset the chip' : 'set up the debug module'));
     } else if (register === 'dmstatus') {
       if (now?.kind !== 'control') {
-        this.begin('control', 'control', 'ask whether the hart runs');
+        this.begin('control', 'control', 'read hart state');
         this.now.items.push(index);
       } else now.items.push(...this.before.splice(0), index);
     } else if (register.startsWith('sb')) {

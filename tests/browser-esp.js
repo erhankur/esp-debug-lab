@@ -93,7 +93,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
   await click('#tab-code');
   await click('#tab-jtag');
   assert.equal(await looked(), 'cost');
-  assert.equal(await run('[...document.querySelectorAll("[role=tab]")].filter((one) => !one.hidden).map((one) => one.textContent.trim()).join()'), 'JTAG,Code,Memory,Instruction trace,Cache monitor,Crash');
+  assert.equal(await run('[...document.querySelectorAll("[role=tab]")].filter((one) => !one.hidden).map((one) => one.textContent.trim()).join()'), 'JTAG,Code,Memory,Instruction trace,Cache monitor,Crash analysis');
   assert.equal(await run('["jtag", "trace", "cache"].every((id) => document.querySelector(`#${id} > .bar.views > .set, #${id} > .head > .bar.views > .set`))'), true);
   assert.doesNotMatch(await text('history'), /this page/);
   // The keys for commands work from a tab too.
@@ -103,7 +103,8 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
   await free('the step by key');
   assert.equal(await run('document.querySelectorAll("#history button").length'), steps + 1);
   assert.deepEqual([await text('status'), /^Halted at 0x/.test(await run('document.getElementById("status").title'))], ['Halted', true]);
-  assert.match(await text('cost'), /Switching watchdogs off took \d+ % of [\d.]+ ms/);
+  assert.equal(await text('close'), 'End and resume');
+  assert.match(await text('cost'), /[\d.]+ ms in total\. Watchdog disable [\d.]+ ms \(\d+ %\)/);
   await shoot('esp-step', false);
   // Every group and every transfer leads to its bytes.
   await click('#tree .leaf.step.watchdogs');
@@ -112,7 +113,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
   assert.match(await text('detail'), /The program that the hart ran.*progbuf0sw s1,0\(s0\).*progbuf1addi s0,s0,4.*impebreak.*It ran to its end/s);
   await shoot('esp-group', false);
   await click('#tree .leaf.access');
-  assert.match(await text('detail'), /OpenOCD sent.*The chip answered/s);
+  assert.match(await text('detail'), /Host request.*Target response/s);
   assert.match(await run('document.querySelector("#tree .leaf.access").textContent'), /write progbuf0 = sw s1,0\(s0\) 0x00942023/);
   assert.match(await text('detail'), /Write progbuf0.*0x[0-9a-f]{8} (sw|lw|addi|fence|csr)[^ ]* /s, 'the instruction stands beside the word');
   await shoot('esp-access', false);
@@ -188,7 +189,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await until('[...document.querySelectorAll("#uart-lines span")].slice(-3).map((one) => one.textContent.length).join() === "1000,1000,500"', 'the long line was not cut');
     assert.equal(await run('document.getElementById("said").getClientRects().length'), 0, 'two consoles stand there at once');
     await click('#uart-listen');
-    await until('document.getElementById("uart-listen").textContent === "Listen"', 'the port stays open');
+    await until('document.getElementById("uart-listen").textContent === "Open port"', 'the port stays open');
     await click('[data-view=said]');
   }
   await click('[data-view=log]');
@@ -271,16 +272,18 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     const chosen = await run('document.querySelector("[role=tab][aria-selected=true]").id');
     await run('document.getElementById("line").value = "mdw 0x0"; document.getElementById("send").requestSubmit()');
     await free('the failed read');
-    assert.equal(await text('next'), 'Why read memory 0x00000000 The chip answered with an exception. It cannot read this address now.');
+    assert.equal(await text('next'), 'Why mdw 0x0 read memory 0x00000000 The target answered with an exception. It cannot read this address now.');
     assert.equal(await run('document.querySelector("[role=tab][aria-selected=true]").id'), chosen);
     assert.deepEqual(await run('[[...document.querySelectorAll("#tree .look")].length, [...document.querySelectorAll("#tree .tried")].length]'), [1, 1]);
-    // The words are about this command, also after another recording was chosen.
+    // The words are about the chosen command, so they come back with it.
     await click('#history button');
+    assert.doesNotMatch(await text('next'), /Why/);
+    await click('#history button:last-of-type');
     await click('#next [data-step]');
     assert.match(await run('document.querySelector("#tree .chosen").textContent'), /read memory 0x00000000.*look here first/);
     // The rows of the step say where the error was read and cleared, and Details leads there.
     const proof = 'document.querySelector("#detail [data-item].to-step")';
-    assert.equal(await run(`${proof}.closest("p").textContent`), 'The chip answered with an exception. It cannot read this address now. Seen in abstractcs = 0x02000301, cmderr 3.');
+    assert.equal(await run(`${proof}.closest("p").textContent`), 'The target answered with an exception. It cannot read this address now. Seen in abstractcs = 0x02000301, cmderr 3.');
     await run(`${proof}.click()`);
     assert.match(await run('document.querySelector("#tree .chosen").textContent'), /read abstractcs0x02000301 cmderr 3, exception$/);
     assert.equal(await run('document.querySelector("#tree .chosen .failed").textContent'), 'cmderr 3, exception');
@@ -383,8 +386,8 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await shoot('trace', false);
     // A profile needs a running app. It can be stopped early.
     await click('#trace-profile');
-    await free('a profile of a halted chip');
-    assert.match(await text('trace-said'), /The chip is halted. Press Resume/);
+    await free('a profile of a halted target');
+    assert.match(await text('trace-said'), /The target is halted. Press Resume/);
     await click('[data-do=resume]');
     await free('the chip to run');
     await click('#trace-profile');
@@ -422,7 +425,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await click('[data-do=halt]');
     await free('the chip to halt again');
     assert.equal(await open(), 'cache');
-    await until('/^Paused, since the chip is halted/.test(document.getElementById("cache-said").textContent)', 'the monitor does not pause');
+    await until('/^Paused, since the target is halted/.test(document.getElementById("cache-said").textContent)', 'the monitor does not pause');
     await click('#cache-stop');
     await free('the end of the cache monitor');
     assert.match(await text('cache-said'), /^\d+ samples in [\d.]+ s/);

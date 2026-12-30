@@ -81,7 +81,7 @@ test('a port is read as long as somebody listens', async () => {
   await second.cancel();
   stop.abort();
   await new Promise((resolve) => { setTimeout(resolve, 50); });
-  assert.match((await (await ask('send', { port: 'cu.usbtest', text: 'x' })).json()).error, /Listen/);
+  assert.match((await (await ask('send', { port: 'cu.usbtest', text: 'x' })).json()).error, /Open this port/);
 });
 
 test('the newest page gets the port, and a page that does not read holds nothing up', async () => {

@@ -44,7 +44,7 @@ const ExplainView = {};
   // The settings of the project, which the reader can add.
   function drawConfig(notes) {
     const has = config && [config.target, config.flashSize && `${config.flashSize} of flash`, config.flashMode, config.octal === 'on' && 'octal flash', config.partitionTable && `partition table at ${config.partitionTable}`, config.secure, config.sleep && 'automatic light sleep'].filter(Boolean).join(', ');
-    return `<div class="config">${config ? `<b>sdkconfig</b> ${escape(has)} <button data-config="remove">Remove</button>` : '<label class="file small">Add your sdkconfig<input type="file"></label>'}
+    return `<div class="config">${config ? `<b>sdkconfig</b> ${escape(has)} <button data-config="remove">Remove</button>` : '<label class="file small">Add sdkconfig<input type="file"></label>'}
       <small>${config ? 'It tells what was built, which need not be what is on the chip.' : 'It stays in this browser. Only the settings for the chip and its cores, flash, partition table, security, memory protection, sleep and hardware trace are read.'}</small>${config?.trace ? `<p>${traces[config.trace]}</p>` : ''}${
       notes.map(({ text, fits }) => `<p class="${fits === undefined ? '' : fits ? 'fits' : 'against'}">${escape(text)}</p>`).join('')}</div>`;
   }

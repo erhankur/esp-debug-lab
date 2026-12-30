@@ -7,41 +7,68 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><b>ESP Debug <span>Lab</span></b><div id="program" hidden><h1 id="name"></h1><span id="status"></span><label class="file small" id="elf"><input type="file" id="file"><span id="elf-name">Add an ELF file</span></label><span id="fit" hidden></span><label class="file small" id="another" hidden>Open another<input type="file" id="more" accept=".oujt,.zip,.log,.txt,.elf,.bin,.b64,.core,.dmp"></label><details class="menu" id="keep"><summary>Save session</summary><div class="sheet">
+<header><b>ESP Debug <span>Lab</span></b><div id="program" hidden><h1 id="name"></h1><span id="status"></span><label class="file small" id="elf"><input type="file" id="file"><span id="elf-name">Add application ELF</span></label><span id="fit" hidden></span><label class="file small" id="another" hidden>Open file<input type="file" id="more" accept=".oujt,.zip,.log,.txt,.elf,.bin,.b64,.core,.dmp"></label><details class="menu" id="keep"><summary>Save session</summary><div class="sheet">
 <p id="keep-what"></p>
 <p>ESP Debug Lab opens the file again without the chip. Nothing is uploaded.</p>
 <p><b>Look before you give it to others.</b> It can hold memory and registers of the chip, what the app printed, such as passwords, names of folders on this computer and the source lines around a crash. Your ELF file and sdkconfig are not in it.</p>
 <button id="keep-now">Save to a file</button>
 </div></details><button id="again">Restart session</button><button id="close">End session</button></div><details class="menu" id="help"><summary>Help</summary><div class="sheet">
-<details open><summary>Connect a board</summary>
+<details open><summary>Target connection</summary>
 <p>Use the USB port that belongs to the chip's own USB-Serial-JTAG, or an ESP USB Bridge.</p>
 <p>The button only looks for boards. Nothing touches yours before you choose it.</p></details>
-<details><summary>What a session does to the chip</summary>
+<details><summary>Debugging side effects</summary>
 <p>Connecting halts the running app for a moment, looks at the chip and lets it go on.</p>
 <p>Each halt switches the chip's watchdogs off. OpenOCD's own scripts do that. They come back with the next reset.</p>
-<p>End session lets a halted chip run again.</p></details>
-<details><summary>Commands that change flash</summary>
+<p>Ending the session resumes a halted target.</p></details>
+<details><summary>Flash operations</summary>
 <p>Every command of OpenOCD works here, those that erase or write included. ESP Debug Lab writes nothing unless you send such a command, and asks again before one that changes flash.</p>
 <p>Use Reset and halt before them. OpenOCD runs a small program of its own in the chip's RAM and then puts the old content back, and a running app can lock that RAM.</p></details>
-<details><summary>Files that open here</summary>
+<details><summary>Diagnostic confidence levels</summary>
+<p><b>Confirmed</b> was read or counted on the chip, or stands in the core dump itself. A write is confirmed when a watchpoint caught it.</p>
+<p><b>Likely</b> fits everything that is known, but something else can look the same.</p>
+<p><b>Estimated</b> comes from samples. More samples can change it.</p></details>
+<details><summary>Supported file formats</summary>
 <p><code>.oujt</code> is a recording that OpenOCD wrote of everything on the USB cable, with the exact time of each USB call.</p>
 <p><code>.zip</code> is a session that was saved here.</p>
 <p>A core dump of ESP-IDF opens as an ELF file, also as read from the flash partition, as base64, or inside a UART log. A UART log with only the registers and the stack of a crash opens too, and shows the calls. Both need the ELF file of the app, and the server of ESP Debug Lab on this computer with ESP-IDF. Heap damage, deadlocks and the stack left are only in a dump with <code>CONFIG_ESP_COREDUMP_CAPTURE_DRAM</code>.</p>
 <p>What OpenOCD printed opens too. From debug level 3 on, such a log names each command and has its time.</p></details>
-<details><summary>What stays on this computer</summary>
+<details><summary>Data handling and privacy</summary>
 <p>Everything. A file stays in this browser. Only the instructions that OpenOCD wrote into the program buffer, and a core dump with its ELF file, go to ESP Debug Lab's server on this computer, which explains them.</p>
 <p>A recording can hold firmware and memory of the chip, so think before you give it to others.</p></details>
 </div></details><span class="origin live" id="origin" hidden>Live session</span></header>
 
 <main id="start">
-<h1>Debugging, tracing and crash analysis for your ESP board</h1>
+<div class="intro">
+<h1>Embedded debugging, tracing and crash analysis for ESP RISC-V targets</h1>
+<section id="examples" aria-labelledby="examples-name">
+<h2 id="examples-name">Example sessions</h2>
+<p>Real recordings of an ESP32-C5. No board and no installation needed.</p>
+<button data-example="heap-crash" data-show="#tab-crash"><b>Heap corruption analysis</b><small>An out-of-bounds write, identified with a hardware watchpoint</small></button>
+<button data-example="esp32c5-session" data-show="#tab-memory [data-memory=live]"><b>FreeRTOS queue overflow</b><small>Queue depth over time, and 187 dropped samples</small></button>
+<button data-example="esp32c5-session" data-show="#history>button:nth-of-type(4) .step"><b>JTAG single-step analysis</b><small>USB transfers, JTAG scans and debug register accesses</small></button>
+<button data-example="esp32c5-session" data-show="#tab-trace [data-trace=flame]"><b>Instruction trace profiling</b><small>Instruction distribution as a flame graph</small></button>
+<button data-example="esp32c5-session" data-show="#tab-cache [data-cache=spots]"><b>Cache miss analysis</b><small>Functions associated with cache line fills</small></button>
+</section>
+</div>
 <section id="begin" aria-labelledby="begin-name">
-<h2 id="begin-name">Get started</h2>
+<h2 id="begin-name">Start a session</h2>
 <button id="find" class="main">Connect a board</button>
-<p>Work with it live, over USB.</p>
+<p id="find-note">Uses USB-JTAG. Connecting halts the target for a moment and disables its watchdogs until the next reset.</p>
+<div id="setup" hidden>
+<p>A browser cannot reach the debug port by itself.</p>
+<ol>
+<li>Install Node 22 or newer, on macOS or Linux.</li>
+<li>Run these commands.<pre>pip install openocd-esp32
+git clone https://github.com/erhankur/esp-debug-lab.git
+cd esp-debug-lab
+node server/server.js</pre></li>
+<li>Open the link that it prints.</li>
+</ol>
+<p>Core dumps and UART logs need it too.</p>
+</div>
 <div id="boards" class="boards" aria-live="polite"></div>
 <label class="file">Open a file<input type="file" id="capture" accept=".oujt,.zip,.log,.txt,.elf,.bin,.b64,.core,.dmp"></label>
-<p>Or drop it here.</p>
+<p>Or drag and drop it here.</p>
 <ul class="opens">
 <li><b>Saved session</b> <code>.zip</code></li>
 <li><b>Core dump</b> ELF or base64</li>
@@ -49,7 +76,7 @@
 <li><b>USB/JTAG recording</b> <code>.oujt</code></li>
 <li><b>OpenOCD log</b></li>
 </ul>
-<p>A crash also needs the ELF file of its app.</p>
+<p>Crash analysis requires the matching application ELF.</p>
 </section>
 </main>
 <p id="problem" role="alert" hidden></p>
@@ -58,23 +85,23 @@
 
 <main id="session" hidden>
 <div class="controls" id="commands" role="toolbar" aria-label="Commands for OpenOCD">
-<div class="set" role="group" aria-label="Run the chip"><button data-do="halt">Halt</button><button data-do="step">Step</button><button data-do="resume">Resume</button><button data-do="reset halt">Reset and halt</button><button data-do="reset run">Reset and run</button></div>
+<div class="set" role="group" aria-label="Run the chip"><button data-do="halt">Halt</button><button data-do="step">Step instruction</button><button data-do="resume">Resume</button><button data-do="reset halt">Reset and halt</button><button data-do="reset run">Reset and run</button></div>
 <div class="level" id="level" role="group" aria-labelledby="level-name"><span id="level-name">Debug level</span><button data-level="2" aria-pressed="true">2</button><button data-level="3" aria-pressed="false">3</button><button data-level="4" aria-pressed="false">4</button></div>
 </div>
 <section class="happened" aria-live="polite"><h2 id="happened"></h2><p id="next"></p></section>
 <div class="esp">
 <section class="time" aria-labelledby="time-title">
-<div class="bar"><h2 id="time-title">Timeline</h2><div id="history" role="group" aria-label="Recordings"></div><select id="compare" aria-label="Compare with another recording"></select><div class="set zoom"><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="out" aria-label="Zoom out">−</button><button data-zoom="all">All</button></div></div>
+<div class="bar"><h2 id="time-title">Timeline</h2><div id="history" role="group" aria-label="Recordings"></div><select id="compare" aria-label="Compare with another recording"></select><div class="set zoom"><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="out" aria-label="Zoom out">−</button><button data-zoom="all">Fit</button></div></div>
 <div id="lanes" tabindex="0" role="application" aria-label="Timeline of the transfers. Left and right arrows go from one to the next, plus and minus zoom, 0 shows all"></div>
 </section>
 <section class="traffic" aria-label="What was sent and received">
-<div class="bar"><h2>Traffic</h2></div>
-<div class="sides"><b><span id="unit">Time</span></b><b>OpenOCD sends →</b><b>← The chip answers</b></div>
+<div class="bar"><h2>Transaction log</h2></div>
+<div class="sides"><b><span id="unit">Time</span></b><b>Host request →</b><b>← Target response</b></div>
 <div id="tree" class="pane" tabindex="0" role="tree" aria-label="What was sent and received"><div id="rows"></div></div>
 </section>
-<section class="more"><div class="bar tabs" role="tablist"><button role="tab" data-tab="jtag" id="tab-jtag" aria-controls="jtag" aria-selected="true">JTAG <b class="problem-count"></b></button><button role="tab" data-tab="code" id="tab-code" aria-controls="code" aria-selected="false">Code</button><button role="tab" data-tab="memory" id="tab-memory" aria-controls="memory" aria-selected="false">Memory <b id="live-on"></b></button><button role="tab" data-tab="trace" id="tab-trace" aria-controls="trace" aria-selected="false">Instruction trace <b id="trace-on"></b></button><button role="tab" data-tab="cache" id="tab-cache" aria-controls="cache" aria-selected="false" hidden>Cache monitor <b id="cache-on"></b></button><button role="tab" data-tab="crash" id="tab-crash" aria-controls="crash" aria-selected="false" tabindex="-1">Crash</button></div>
+<section class="more"><div class="bar tabs" role="tablist"><button role="tab" data-tab="jtag" id="tab-jtag" aria-controls="jtag" aria-selected="true">JTAG <b class="problem-count"></b></button><button role="tab" data-tab="code" id="tab-code" aria-controls="code" aria-selected="false">Code</button><button role="tab" data-tab="memory" id="tab-memory" aria-controls="memory" aria-selected="false">Memory <b id="live-on"></b></button><button role="tab" data-tab="trace" id="tab-trace" aria-controls="trace" aria-selected="false">Instruction trace <b id="trace-on"></b></button><button role="tab" data-tab="cache" id="tab-cache" aria-controls="cache" aria-selected="false" hidden>Cache monitor <b id="cache-on"></b></button><button role="tab" data-tab="crash" id="tab-crash" aria-controls="crash" aria-selected="false" tabindex="-1">Crash analysis</button></div>
 <div id="jtag" role="tabpanel" aria-labelledby="tab-jtag">
-<div class="bar views"><div class="set" role="group" aria-label="Views of the JTAG traffic"><button data-jtag="cost" id="jtag-cost" aria-pressed="true">Timing</button><button data-jtag="detail" id="jtag-detail" aria-pressed="false">Details</button><button data-jtag="signals" id="jtag-signals" aria-pressed="false">Signals</button><button data-jtag="problems" id="jtag-problems" aria-pressed="false">Problems <b class="problem-count"></b></button><button data-jtag="beside" id="jtag-beside" aria-pressed="false" hidden>Side by side</button></div></div>
+<div class="bar views"><div class="set" role="group" aria-label="Views of the JTAG traffic"><button data-jtag="cost" id="jtag-cost" aria-pressed="true">Timing</button><button data-jtag="detail" id="jtag-detail" aria-pressed="false">Details</button><button data-jtag="signals" id="jtag-signals" aria-pressed="false">Signals</button><button data-jtag="problems" id="jtag-problems" aria-pressed="false">Diagnostics <b class="problem-count"></b></button><button data-jtag="beside" id="jtag-beside" aria-pressed="false" hidden>Compare</button></div></div>
 <div id="cost" class="pane" tabindex="0" role="region" aria-labelledby="jtag-cost"></div>
 <div id="detail" class="pane" tabindex="0" role="region" aria-labelledby="jtag-detail" aria-live="polite" hidden></div>
 <div id="signals" class="pane" tabindex="0" role="region" aria-labelledby="jtag-signals" hidden></div>
@@ -97,8 +124,9 @@
 </div>
 <div id="trace" class="pane" role="tabpanel" aria-labelledby="tab-trace" hidden>
 <div class="head">
-<div class="bar views"><div class="set" role="group" aria-label="Views of the trace"><button data-trace="calls" aria-pressed="true">Calls</button><button data-trace="code" aria-pressed="false">Instructions</button><button data-trace="stats" aria-pressed="false">Statistics</button><button data-trace="hot" aria-pressed="false">Hot lines</button><button data-trace="flame" aria-pressed="false">Flame graph</button></div><button id="trace-save" hidden>Save for speedscope</button><small id="trace-about"></small></div>
-<div class="bar acts"><button id="trace-start" title="The chip records which instructions the app runs, and the last ones stay in its RAM. Start and Stop halt it for a moment.">Start</button><button id="trace-stop">Stop and read</button><button id="trace-read">Read after a crash</button><button id="trace-profile" title="Takes 20 short pieces of the running app and shows where its instructions go">Profile</button><button id="trace-cancel" hidden>Stop here</button><span id="trace-said" role="status"></span></div>
+<div class="bar views"><div class="set" role="group" aria-label="Views of the trace"><button data-trace="calls" aria-pressed="true">Call history</button><button data-trace="code" aria-pressed="false">Instructions</button><button data-trace="stats" aria-pressed="false">Statistics</button><button data-trace="hot" aria-pressed="false">Source hotspots</button><button data-trace="flame" aria-pressed="false">Flame graph</button></div></div>
+<div class="bar acts"><button id="trace-start" class="go" title="The chip records which instructions the app runs, and the last ones stay in its RAM. Start and Stop halt it for a moment.">Start</button><button id="trace-stop" class="end">Stop and retrieve trace</button><button id="trace-read">Retrieve crash trace</button><button id="trace-profile" title="Takes 20 short pieces of the running app and shows where its instructions go">Profile</button><button id="trace-cancel" hidden>Stop profiling</button><span id="trace-said" role="status"></span></div>
+<div class="bar about"><button id="trace-save" hidden>Export to speedscope</button><small id="trace-about"></small></div>
 </div>
 <pre id="trace-text" tabindex="0" aria-label="The hardware trace"></pre>
 <div id="trace-profiled" hidden></div>
@@ -108,10 +136,10 @@
 <div class="head">
 <div class="bar views" id="cache-views"><div class="set" role="group" aria-label="Views of the cache"><button data-cache="counters" aria-pressed="true">Counters</button><button data-cache="spots" aria-pressed="false">Hotspots</button></div></div>
 <div class="bar acts" id="cache-acts"><button id="cache-start" class="go" title="Switches on the cache counters of the chip and reads them while the app runs. The app is not halted.">Start</button><button id="cache-stop" class="end" title="Switches the cache counters off and keeps what they counted">Stop</button><span id="cache-said" role="status"></span></div>
-<div class="bar acts" id="spots-acts" hidden><button id="spots-find">Find hotspots</button><button id="spots-cancel" hidden>Stop here</button><form id="spots-one"><input id="spots-name" aria-label="One function" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Or one function"><button>Count its calls</button></form><span id="spots-said" role="status"></span></div>
+<div class="bar acts" id="spots-acts" hidden><button id="spots-find">Find hotspots</button><button id="spots-cancel" hidden>Stop analysis</button><form id="spots-one"><input id="spots-name" aria-label="One function" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Or one function"><button>Count its calls</button></form><span id="spots-said" role="status"></span></div>
 </div>
 <div id="cache-spots" hidden>
-<p id="spots-warn" class="hint">Find hotspots takes 60 short traces, then counts up to 10 calls of the most suspicious functions. It halts the chip many times for some milliseconds, so Wi-Fi and Bluetooth can lose their connection. It needs the ELF file and an app built with the trace component.</p>
+<p id="spots-warn" class="hint">Find hotspots takes 60 short traces, then counts up to 10 calls of the functions with the highest candidate score. It halts the chip many times for some milliseconds, so Wi-Fi and Bluetooth can lose their connection. It needs the ELF file and an app built with the trace component.</p>
 <div id="spots-found"></div>
 <p id="spots-about"></p>
 </div>
@@ -122,9 +150,9 @@
 </div>
 <div id="memory" class="pane" role="tabpanel" aria-labelledby="tab-memory" hidden>
 <div class="head">
-<div class="bar views" id="memory-views"><div class="set" role="group" aria-label="Views of the memory"><button data-memory="cells" aria-pressed="true">Read and write</button><button data-memory="live" aria-pressed="false">Live variables</button><button data-memory="changes" aria-pressed="false">Who changes it</button><button data-memory="heap" aria-pressed="false">Heap</button></div></div>
-<div class="bar acts" id="heap-acts" hidden><button id="heap-read" title="Reads the RAM of the halted chip. Nothing is written.">Read the heap</button><button id="heap-damage" hidden>Explain the damage</button><span id="heap-said" role="status"></span></div>
-<div class="bar acts" id="changes-acts" hidden><form id="changes-form"><input id="changes-name" aria-label="The variable" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="s_dev.state"><select id="changes-from" aria-label="From when"><option value="now">from now</option><option value="reset">from a reset</option></select><input id="changes-until" aria-label="Halt when it becomes this value, or nothing" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="halt at value"><button class="go" title="Watches the variable with a watchpoint of the chip. Each write halts the app for a moment.">Start</button></form><button id="changes-stop" class="end" title="Ends the search and lets the app run">Stop</button><span id="changes-said" role="status"></span></div>
+<div class="bar views" id="memory-views"><div class="set" role="group" aria-label="Views of the memory"><button data-memory="cells" aria-pressed="true">Memory access</button><button data-memory="live" aria-pressed="false">Live variables</button><button data-memory="changes" aria-pressed="false">Write tracking</button><button data-memory="heap" aria-pressed="false">Heap</button></div></div>
+<div class="bar acts" id="heap-acts" hidden><button id="heap-read" title="Reads the RAM of the halted target. Nothing is written.">Read the heap</button><button id="heap-damage" hidden>Analyze corruption</button><span id="heap-said" role="status"></span></div>
+<div class="bar acts" id="changes-acts" hidden><form id="changes-form"><input id="changes-name" aria-label="The variable" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="s_dev.state"><select id="changes-from" aria-label="From when"><option value="now">from now</option><option value="reset">from a reset</option></select><input id="changes-until" aria-label="Halt when it becomes this value, or nothing" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="halt at value"><button class="go" title="Watches the variable with a hardware watchpoint. Each write halts the app for a moment.">Start</button></form><button id="changes-stop" class="end" title="Ends the search and lets the app run">Stop</button><span id="changes-said" role="status"></span></div>
 <div class="bar acts" id="live-acts" hidden><form id="live-form"><input id="live-names" aria-label="One to four variables, with spaces between them" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="s_counter s_state"><button class="go" title="Reads these variables ten times a second while the app runs. The app is not halted.">Start</button></form><button id="live-stop" class="end" title="Ends the reading and keeps what was seen">Stop</button><span id="live-said" role="status"></span></div>
 </div>
 <div id="memory-changes" hidden>
@@ -149,7 +177,7 @@
 </div>
 <div id="crash" class="pane" role="tabpanel" aria-labelledby="tab-crash" tabindex="0" hidden>
 <div class="head">
-<div class="bar acts"><button id="crash-now">Explain the crash</button><button id="crash-elf" hidden>Add an ELF file</button><button id="crash-stop" hidden>Stop the search</button><span id="crash-how" role="status"></span></div>
+<div class="bar acts"><button id="crash-now">Analyze crash</button><button id="crash-elf" hidden>Add application ELF</button><button id="crash-stop" hidden>Stop the search</button><span id="crash-how" role="status"></span></div>
 </div>
 <div id="crash-boards" class="boards" aria-live="polite"></div>
 <div id="crash-found" class="reasons"></div>
@@ -162,7 +190,7 @@
 <div id="said" tabindex="0" role="log" aria-label="Commands and answers"></div>
 <pre id="log" tabindex="0" aria-label="What OpenOCD printed" hidden></pre>
 <div id="uart" hidden>
-<div class="line"><select id="uart-port" aria-label="Port"></select><select id="uart-speed" aria-label="Speed in baud"><option>9600</option><option>74880</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option><option>1500000</option><option>2000000</option></select><button id="uart-listen">Listen</button><span id="uart-state" role="status"></span><form id="say" hidden><input id="say-line" aria-label="Line for the app" placeholder="Send a line to the app" autocomplete="off" spellcheck="false" autocapitalize="off"><button>Send</button></form><button id="uart-crash" hidden>Explain the crash</button><button id="uart-clear">Clear</button><button id="uart-save">Save</button></div>
+<div class="line"><select id="uart-port" aria-label="Port"></select><select id="uart-speed" aria-label="Speed in baud"><option>9600</option><option>74880</option><option selected>115200</option><option>230400</option><option>460800</option><option>921600</option><option>1500000</option><option>2000000</option></select><button id="uart-listen">Open port</button><span id="uart-state" role="status"></span><form id="say" hidden><input id="say-line" aria-label="Line for the app" placeholder="Send a line to the app" autocomplete="off" spellcheck="false" autocapitalize="off"><button>Send</button></form><button id="uart-crash" hidden>Analyze crash</button><button id="uart-clear">Clear</button><button id="uart-save">Save</button></div>
 <pre id="uart-lines" tabindex="0" aria-label="What the app printed"></pre>
 </div>
 <p id="nothing"></p>

@@ -14,7 +14,7 @@ const maxElf = 32 << 20;
 const maxRequest = 1 << 20;
 const maxCrash = 32 << 20; // A core dump from the UART console, which keeps at most 20 MB.
 const maxWords = 1000;
-const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json' };
+const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.zip': 'application/zip' };
 
 class Refused extends Error {
   constructor(message, status = 400) {

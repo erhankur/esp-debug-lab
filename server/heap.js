@@ -117,8 +117,8 @@ function readHeaps({ chip, ram, address }, list, layout) {
     }
     // ESP-IDF counts the size words of the free blocks and what is behind the last block as free too.
     const counted = holes.reduce((sum, one) => sum + one.size + overhead, overhead + end % 4);
-    if (holders.includes(lock)) heap.doubt = 'The chip was halted in the middle of malloc or free.';
-    else if (!heap.problem && counted !== free) heap.doubt = `The blocks have ${counted} free bytes, but ESP-IDF counted ${free}. The chip may have been halted in the middle of malloc or free.`;
+    if (holders.includes(lock)) heap.doubt = 'The target was halted in the middle of malloc or free.';
+    else if (!heap.problem && counted !== free) heap.doubt = `The blocks have ${counted} free bytes, but ESP-IDF counted ${free}. The target may have been halted in the middle of malloc or free.`;
   }
 }
 

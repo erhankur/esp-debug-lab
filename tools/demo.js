@@ -1,6 +1,6 @@
 // Makes the pictures of the README and of images/README.md from the real page. It needs Chrome and
 // ImageMagick. `traffic` plays back what was recorded on an ESP32-C5, and `gallery` opens the sessions
-// in samples/. `crash` needs an ESP32-C5 with tools/demo-app on it, after its command `station`.
+// in web/samples/. `crash` needs an ESP32-C5 with tools/demo-app on it, after its command `station`.
 //
 //   node tools/demo.js traffic images/traffic.gif
 //   node tools/demo.js crash images/crash.gif demo_app.elf
@@ -19,7 +19,7 @@ const { createServer } = require('../server/server.js');
 
 const [width, height, strip] = [1440, 960, 60]; // The strip under the page is for the words.
 const server = createServer({ key: 'demo', ...(scene === 'traffic' && { place: place(path.join(drive.profile, 'esp')) }) });
-const sample = (name) => path.join(__dirname, '..', 'samples', name);
+const sample = (name) => path.join(__dirname, '..', 'web', 'samples', name);
 const wait = (time) => new Promise((resolve) => { setTimeout(resolve, time); });
 
 // What OpenOCD printed when no board was there.
@@ -137,7 +137,7 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
       await say('One single step. What does the debugger really do?');
       await frame(100);
       await click(one('[data-do=step]'));
-      await say('The timeline shows all of it, from the purpose down to USB out and USB in');
+      await say('The timeline shows all of it, from the purpose down to USB OUT and USB IN');
       await frame(300);
       await run('document.getElementById("lanes").focus()');
       for (let times = 0; times < 6; ++times) {
@@ -153,7 +153,7 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
       await frame(150);
       await click(one('[data-zoom=all]'));
       await say('Open a step to see each JTAG command and what its bits mean');
-      const step = row('#tree .leaf.step', '/ask the hart to run/');
+      const step = row('#tree .leaf.step', '/request hart resume/');
       await reveal('tree', step);
       await click(step);
       await click(row('#tree .leaf.access', '/write.*dmcontrol/'));
@@ -198,7 +198,7 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
       await move(one('[data-writer]'));
       await run(`${one('[data-writer]')}.click()`);
       await frame(150);
-      await until('/Written by/.test(document.getElementById("crash-found").textContent) && document.body.dataset.busy === undefined', 'the line was not found');
+      await until('/Corrupting write by/.test(document.getElementById("crash-found").textContent) && document.body.dataset.busy === undefined', 'the line was not found');
       await say('A name that is too long for its 16 bytes');
       await move(row('#crash mark', '/while/'));
       await frame(500);
@@ -210,7 +210,7 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
       await size(width, 860);
       await load(sample('esp32c5-session.zip'));
       await quiet(one('#fold'));
-      const views = [['memory', 'memory=live', 'variables'], ['memory', 'memory=changes', 'changes'], ['memory', 'memory=heap', 'heap'], ['trace', 'trace=calls', 'trace'], ['trace', 'trace=hot', 'hot-lines'], ['trace', 'trace=flame', 'flame-graph'], ['cache', 'cache=counters', 'cache'], ['cache', 'cache=spots', 'hotspots']];
+      const views = [['memory', 'memory=live', 'variables'], ['memory', 'memory=changes', 'changes'], ['memory', 'memory=heap', 'heap'], ['trace', 'trace=calls', 'trace'], ['trace', 'trace=hot', 'source-hotspots'], ['trace', 'trace=flame', 'flame-graph'], ['cache', 'cache=counters', 'cache'], ['cache', 'cache=spots', 'hotspots']];
       for (const [tab, view, name] of views) {
         await quiet(one(`#tab-${tab}`));
         await quiet(one(`[data-${view}]`));
@@ -222,7 +222,7 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
       await quiet(one('#close'));
       await size(1000, 860);
       await load(sample('heap-crash.zip'));
-      for (const [words, name] of [['The heap may be', 'heap-damage'], ['Queues, semaphores', 'objects'], ['Stack of each', 'stacks']]) {
+      for (const [words, name] of [['Confirmed Heap corruption', 'heap-damage'], ['Queues, semaphores', 'objects'], ['Task stack usage', 'stacks']]) {
         const part = row('#crash details.reason', `/^${words}/`);
         await run(`(() => { ${part}.open = true; ${part}.scrollIntoView(); ${part}.id = 'demo-${name}'; })()`);
         await still(name, `#demo-${name}`);

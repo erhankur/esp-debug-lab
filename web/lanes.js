@@ -4,7 +4,7 @@
 const Lanes = {};
 {
   const escape = (text) => String(text).replace(/[&<>"']/g, (one) => `&#${one.charCodeAt(0)};`);
-  const margin = (width) => (width < 700 ? 74 : 104);
+  const margin = (width) => (width < 700 ? 88 : 104);
 
   // `source` has these functions.
   //   pictures()    What to draw, one below the other. The first one is the main one, and only

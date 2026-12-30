@@ -9,7 +9,7 @@ const Hotspots = {};
     waiting: 'Not counted yet',
     quiet: 'Was not called while ESP Debug Lab waited',
     slow: 'One call takes longer than 3 s, or never returns',
-    stopped: 'The chip stopped before the call was over',
+    stopped: 'The target stopped before the call was over',
     cleared: 'The counters were cleared or ran full',
   };
 
@@ -27,7 +27,7 @@ const Hotspots = {};
   Hotspots.draw = (place, list, open) => {
     const table = make('table', '', 'hot spots');
     const head = table.createTHead().insertRow();
-    const columns = [['Function'], ['Line fills', 'number', 'Line fills of the data cache in one call'], ['', ''], ['Lowest to highest', 'number', 'The line fills of the calls that were counted'], ['Accesses', 'number', 'Accesses to the data cache in one call'], ['Suspicion', 'number', 'How well the time in this function goes with the misses of the samples, from 0 to 100']];
+    const columns = [['Function'], ['Line fills', 'number', 'Line fills of the data cache in one call'], ['', ''], ['Min–Max', 'number', 'The line fills of the calls that were counted'], ['Accesses', 'number', 'Accesses to the data cache in one call'], ['Candidate score', 'number', 'How well the time in this function goes with the misses of the samples, from 0 to 100']];
     for (const [text, name = '', title = ''] of columns) head.append(Object.assign(make('th', text, name), { title }));
     const body = table.createTBody();
     const most = Math.max(1, ...list.map((one) => one.fills?.middle ?? 0));

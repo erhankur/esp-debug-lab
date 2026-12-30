@@ -96,7 +96,7 @@ const middle = (values) => [...values].sort((one, other) => one - other)[values.
 function countCalls(esp, address) {
   return esp.ask(async () => {
     if (esp.trace) throw new Error('Stop the hardware trace first.');
-    if (!(await esp.look()).running) throw new Error('The chip is halted. Press Resume first, since this needs a running app.');
+    if (!(await esp.look()).running) throw new Error('The target is halted. Press Resume first, since this needs a running app.');
     esp.sampling = 'calls';
     const all = [];
     let why = null;
@@ -108,7 +108,7 @@ function countCalls(esp, address) {
           if (!answer.startsWith('0')) {
             const { list } = await esp.lookForPoints();
             const { running } = await esp.look();
-            throw new Error([`OpenOCD could not count this function. ${result(answer.slice(2))}`.replace(/[^.]$/, '$&.'), !running && 'The chip was left halted.', list.length && 'A breakpoint is still set.'].filter(Boolean).join(' '));
+            throw new Error([`OpenOCD could not count this function. ${result(answer.slice(2))}`.replace(/[^.]$/, '$&.'), !running && 'The target was left halted.', list.length && 'A breakpoint is still set.'].filter(Boolean).join(' '));
           }
           const text = result(answer.slice(2));
           const one = /^(quiet|slow|stopped)$/.test(text) ? null : between(esp.target, text);
@@ -117,7 +117,7 @@ function countCalls(esp, address) {
         }
       });
     } catch (error) {
-      throw esp.problem ? new Error(`${error.message} The chip may be halted, and a breakpoint may still be set. Reset it before you use it.`) : error;
+      throw esp.problem ? new Error(`${error.message} The target may be halted, and a breakpoint may still be set. Reset it before you use it.`) : error;
     } finally {
       esp.sampling = false;
       esp.collect();

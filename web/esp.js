@@ -29,7 +29,6 @@
   let second = null;
   let others = []; // The recordings that can be drawn beside it.
   let aside = null; // What the page had before a saved session took its place.
-  let told = null; // The recording that the words above the timeline are about.
   let field = null; // A core dump or a crash log that came as a file, as { bytes, panic }. `panic` is null for a core dump.
   let chosen = null; // One group, access or transfer.
   let busy = false;
@@ -42,12 +41,13 @@
   let tracing = false; // Whether OpenOCD has started a hardware trace.
   let fits; // Whether the ELF file is that of the app on the chip. It is null as long as nobody can say, and undefined without a file.
 
+  // Nothing is sent to a host on the internet, not even to find out that it cannot answer.
+  const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
   async function ask(name, value, path = '') {
     let response;
     let answer;
     try {
-      // Nothing is sent to a host on the internet, not even to find out that it cannot answer.
-      if (!['127.0.0.1', 'localhost'].includes(location.hostname)) throw new Error();
+      if (!local) throw new Error();
       response = await LabKey.post(`/api/esp/${name}${path}`, value instanceof Uint8Array ? value : JSON.stringify(value));
       // A host that only has the files of the page, such as github.io, answers with a page of its own.
       answer = await response.json();
@@ -80,7 +80,7 @@
     $('again').title = tracing ? 'Stop the hardware trace first' : '';
     $('crash-now').disabled = $('uart-crash').disabled = busy || !session;
     $('again').textContent = session ? 'Restart session' : 'Start session';
-    if (last) $('close').textContent = session ? 'End session' : 'Main menu';
+    if (last) $('close').textContent = session ? (state?.name === 'halted' ? 'End and resume' : 'End session') : 'Main menu';
     $('elf').hidden = !session && !field;
     $('fit').hidden = !session || fits === undefined;
     for (const id of ['fill', 'line']) $(id).disabled = !session;
@@ -101,7 +101,7 @@
     for (const one of $('changes-form').elements) one.disabled = busy || !session || tracing || Boolean(counted?.on || watched?.on);
     $('changes-stop').disabled = !following;
     $('heap-read').disabled = busy || !halted();
-    for (const button of document.querySelectorAll('.boards button')) button.disabled = busy;
+    for (const button of document.querySelectorAll('.boards button, [data-example]')) button.disabled = busy;
     const [kind, words] = document.body.dataset.file ? ['', { recording: 'Recording', session: 'Saved session', log: 'Log', 'core dump': field?.panic ? 'Crash log' : 'Core dump' }[document.body.dataset.file]] : !state ? ['', last ? 'Session ended' : ''] : state.running ? ['running', 'Running'] : state.name === 'halted' ? ['stop', state.core === null || state.core === undefined ? 'Halted' : `Halted, core ${state.core}`] : ['waiting', String(state.name).replace(/^./, (first) => first.toUpperCase())];
     $('status').className = kind;
     $('status').textContent = words;
@@ -228,7 +228,7 @@
 
   // Works out everything that the page draws of a recording.
   async function complete(recording) {
-    await ProgramBuffer.learn(recording.items);
+    if (local) await ProgramBuffer.learn(recording.items);
     nameRuns(recording);
     if (!recording.sum) EspTime.prepare(recording);
     prepare(recording);
@@ -274,13 +274,19 @@
   }
 
   function tell(recording, old) {
-    told = recording;
-    const { command, failed, output } = recording;
+    const { command, failed } = recording;
     const same = command === 'step' && !old.running && old.pc === state.pc;
-    const wrong = output.find((one) => one.level === 'Error') ?? output[0];
     const note = same ? 'The pc is the same as before. That happens if the instruction jumps to itself, or if it is an ebreak, which halts the chip again.' : '';
     $('happened').innerHTML = headline('Last command', failed ? 'just failed' : 'just', [command, failed ? '<b class="failed">Failed</b>' : escape(note)]);
-    $('next').innerHTML = failed ? headline('Why', '', [null, `${recording.failures.first === null ? `${escape((wrong?.text ?? 'OpenOCD gives no reason').replace(/([^.!?])\s*$/, '$1.'))} ` : ''}${reason(recording)}`]) : headline('Cost', '', [null, escape(verdict(recording))]);
+    if (shown === recording) summarize(recording); // Another one can be chosen by now.
+  }
+
+  // The time of the chosen command, or why it failed.
+  function summarize(recording) {
+    const { command, failed, output = [], failures } = recording;
+    const wrong = output.find((one) => one.level === 'Error') ?? output[0];
+    const said = failures.first === null && wrong ? `${escape(wrong.text.replace(/([^.!?])\s*$/, '$1.'))} ` : '';
+    $('next').innerHTML = failed ? headline('Why', '', [command, `${said}${reason(recording)}`]) : headline('Command timing', '', [command, escape(verdict(recording))]);
   }
 
   // Where to look after a failure.
@@ -297,7 +303,6 @@
   $('next').addEventListener('click', (event) => {
     const step = event.target.closest('[data-step]')?.dataset.step;
     if (step === undefined) return;
-    if (shown !== told) show(told);
     choose({ group: Number(step) });
   });
 
@@ -305,7 +310,7 @@
     if (kind === 'capture' && sum.causes.length === 0) return 'This recording has no transfer with a time.';
     if (entries.length === 0) return `${span(sum.time)}, and nothing crossed the cable. OpenOCD answered from what it remembers.`;
     const [first] = sum.causes;
-    return `${EspTime.causes[first.name]} took ${percent(first.share)} of ${span(sum.time)}${first.trips ? `, with ${first.trips.toLocaleString('en-US')} of ${count(sum.trips, 'round trip')}` : ''}.`;
+    return `${span(sum.time)} in total. ${EspTime.causes[first.name]} ${span(first.time)} (${percent(first.share)})${first.trips ? `, ${first.trips.toLocaleString('en-US')} of ${count(sum.trips, 'round trip')}` : ''}.`;
   }
 
   // History, and which recording is drawn
@@ -347,14 +352,13 @@
   }
 
   function introduce(recording) {
-    told = recording;
     const { file, command } = recording;
     $('name').textContent = command;
     document.title = `${command}, recorded`;
     $('happened').innerHTML = headline('Recording', '', [null, `This is a recording from a file. Nothing is connected.${file.synthetic ? ' It was generated, and no chip was involved.' : ''}${file.warnings.length ? ` <b class="failed">Not complete</b> ${escape(file.warnings[0])}` : ''}`]);
     const { steps, first } = recording.failures;
     $('next').innerHTML = first !== null ? headline('Look here', '', [null, reason(recording)])
-      : headline('Cost', '', [null, `${escape(verdict(recording))}${steps.size ? ` ${count(steps.size, 'step')} did not work, but OpenOCD went on after ${steps.size === 1 ? 'it' : 'them'}.` : ''}`]);
+      : headline('Timing', '', [null, `${escape(verdict(recording))}${steps.size ? ` ${count(steps.size, 'step')} did not work, but OpenOCD went on after ${steps.size === 1 ? 'it' : 'them'}.` : ''}`]);
     drawButtons();
   }
 
@@ -362,7 +366,7 @@
 
   const words = {
     out: { capture: 'A call that sends', live: 'Preparing and sending' },
-    in: { capture: 'A call that reads', live: 'Waiting for an answer' },
+    in: { capture: 'A call that reads', live: 'Response wait time' },
   };
   // A bar has little room, and its colour already says what kind of access it is.
   const short = (text) => text.replace(/^(read|write) (memory|register) /, '');
@@ -395,7 +399,7 @@
       if (main && chosen) for (const [from, to, strong] of marked(key)) result.push({ from, to, type: strong ? 'chosen' : 'related' });
       return result;
     };
-    const rows = [['cause', 'What for', 21], ['group', 'Steps', 21], ['part', 'JTAG', 21], ['out', 'USB out', 14], ['in', 'USB in', 14]].map(([key, name, height]) => ({ name, height, bars: bars[key], look: looks[key], extra: extra(key) }));
+    const rows = [['cause', 'Category', 21], ['group', 'Operations', 21], ['part', 'JTAG', 21], ['out', 'USB OUT', 14], ['in', 'USB IN', 14]].map(([key, name, height]) => ({ name, height, bars: bars[key], look: looks[key], extra: extra(key) }));
     if (shown.flags.length > 0 || second?.flags.length > 0) rows.unshift({ name: 'Marks', height: 20, flags, look: (one) => [one.text, `data-entry="${one.index}"`, one.way, chosen?.entry === one.index] });
     return { rows, caption: `${titleOf(recording)}, ${span(recording.time)}${recording.kind === 'details' ? ', slowed down by OpenOCD\'s log' : ''}` };
   }
@@ -505,8 +509,8 @@
     $('cost').innerHTML = `${shown.kind === 'details' ? '<p class="slow">OpenOCD wrote its detailed log here, which makes everything much slower. Judge speed by a recording without it.</p>' : ''}
 <p class="verdict">${escape(verdict(shown))}</p>${other ? `<p class="note">Full bars are ${escape(titleOf(shown))}. Empty bars are ${escape(titleOf(second))}.</p>` : ''}${versions}
 ${rows('causes', EspTime.causes)}
-<h3>${shown.kind === 'capture' ? 'The same time, by the USB calls' : 'The same time, by who was waiting'}</h3>${rows('kinds', EspTime.kinds)}
-<h3>What crossed the cable</h3><div class="numbers">${line('Round trips', (one) => one.trips.toLocaleString('en-US'))}${line('Bytes to the adapter', (one) => one.sent.toLocaleString('en-US'))}${line('Bytes from the adapter', (one) => one.received.toLocaleString('en-US'))}${line('JTAG clocks', (one) => one.clocks.toLocaleString('en-US'))}${line('Time for one round trip', (one) => (one.trips ? span(one.time / one.trips) : 'none'))}</div>
+<h3>${shown.kind === 'capture' ? 'The same time, by the USB calls' : 'Host processing and response latency'}</h3>${rows('kinds', EspTime.kinds)}
+<h3>USB transfer statistics</h3><div class="numbers">${line('Round trips', (one) => one.trips.toLocaleString('en-US'))}${line('Bytes to the adapter', (one) => one.sent.toLocaleString('en-US'))}${line('Bytes from the adapter', (one) => one.received.toLocaleString('en-US'))}${line('JTAG clocks', (one) => one.clocks.toLocaleString('en-US'))}${line('Time for one round trip', (one) => (one.trips ? span(one.time / one.trips) : 'none'))}</div>
 ${clocks}
 ${sum.lost ? `<p class="slow">${count(sum.lost, 'transfer')} could not be decoded and ${sum.lost === 1 ? 'is' : 'are'} shown as bytes only. ${shown.kind === 'capture' ? 'A reset of the TAPs in the recording gives ESP Debug Lab its place back.' : 'Reset and halt gives ESP Debug Lab its place back.'}</p>` : ''}
 <p class="note">${shown.kind === 'capture' ? 'These are times of the computer that ran OpenOCD, before and after each call into its USB library. They are not times on the cable or in the chip. The time between two calls counts for the later one. The file does not say which addresses are watchdogs, so writes to them are part of Memory.' : 'These are times of this computer. A transfer is noted when it has ended, so preparing and sending cannot be told apart.'}${shown.polls?.looks ? ` Before this command OpenOCD looked at the chip ${count(shown.polls.looks, 'time')} on its own, in ${count(shown.polls.trips, 'round trip')}. That is not counted here.` : ''}</p>`;
@@ -581,7 +585,7 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
     if (group.kind === 'control') {
       const status = items.findLast((one) => one.register === 'dmstatus')?.answer?.data;
       if (status === undefined || status === null) return '<i class="ok">accepted</i>';
-      return `the hart ${status >>> 9 & 1 ? 'is halted' : status >>> 11 & 1 ? 'runs' : 'is not available'}${status >>> 19 & 1 ? ', and it was reset' : ''}`;
+      return `hart ${status >>> 9 & 1 ? 'halted' : status >>> 11 & 1 ? 'running' : 'unavailable'}${status >>> 19 & 1 ? ', after a reset' : ''}`;
     }
     if (group.kind === 'chain') {
       const chain = items.find((one) => one.k === 'scan' && one.bits > 64 && one.got);
@@ -826,7 +830,7 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
       const mine = list.filter((index) => entries[index].way === way);
       return `${count(mine.length, 'transfer')} with ${count(mine.reduce((total, index) => total + entries[index].done, 0), 'byte')} in ${span(mine.reduce((total, index) => total + took(index), 0))}`;
     };
-    const names = ['No.', shown.time >= 10000 ? 'ms' : 'µs', 'Way', 'JTAG', 'Bytes', file ? 'Call' : 'Took', ...(file ? ['Gap before', 'Result', 'Purpose'] : []), 'First bytes'];
+    const names = ['No.', shown.time >= 10000 ? 'ms' : 'µs', 'Direction', 'JTAG', 'Bytes', file ? 'Call' : 'Duration', ...(file ? ['Gap before', 'Result', 'Purpose'] : []), 'First bytes'];
     return `<p class="totals"><b class="way">out →</b> ${sum('out')}<br><b class="way back">← in</b> ${sum('in')}</p>
 <div class="transfers" tabindex="0" role="region" aria-label="The transfers"><table><thead><tr>${names.map((name) => `<th scope="col">${name}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${list.length > logRows ? `<p class="note">These are the first ${logRows} of ${list.length.toLocaleString('en-US')}. <button data-more="1">Show more</button></p>` : ''}`;
   }
@@ -846,7 +850,7 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
 
   function drawDetail() {
     $('detail').innerHTML = !shown ? '<p>Send a command first.</p>'
-      : !chosen ? `${shown.file ? fileDetail(shown) : ''}<p>Click a bar or a line to see what was sent, what was answered, and what both mean.</p>`
+      : !chosen ? `${shown.file ? fileDetail(shown) : ''}<p class="empty">Click a bar or a line to see what was sent, what was answered, and what both mean.</p>`
         : chosen.item !== undefined ? itemDetail(shown.items[chosen.item]) : chosen.entry !== undefined ? entryDetail(chosen.entry) : groupDetail(chosen.group);
     $('detail').scrollTop = 0;
     signal = null;
@@ -978,10 +982,10 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     const from = `<h4>The USB transfers that carried it</h4>${transferLog(range(item.from, item.back ?? item.to).filter((one) => /^(in|out)$/.test(shown.entries[one].way)))}`;
     if (item.k === 'select') return `<h3>Select ${escape(item.name)}</h3><p>The JTAG instruction chooses which register the next scans reach. The other TAPs on the wire get BYPASS, so they only pass bits on.</p>${from}`;
     if (item.k === 'dtmcs') return `<h3>Read <code>dtmcs</code></h3><p>${escape(debugRegisters.dtmcs.about)} OpenOCD looks here whether an access came too early.</p>${item.answer === null ? '' : `<p class="fact">${word(item.answer)}</p>${fields(debugRegisters.dtmcs, item.answer)}`}${from}`;
-    if (item.k !== 'access') return `<h3>A scan of ${item.bits} bits</h3>${item.sent ? `<h4 class="side">OpenOCD sent →</h4><p class="bits">${item.sent}</p>` : ''}${item.got ? `<h4 class="side received">← The chip answered</h4><p class="bits">${item.got}</p>` : ''}${from}`;
+    if (item.k !== 'access') return `<h3>A scan of ${item.bits} bits</h3>${item.sent ? `<h4 class="side">Host request →</h4><p class="bits">${item.sent}</p>` : ''}${item.got ? `<h4 class="side received">← Target response</h4><p class="bits">${item.got}</p>` : ''}${from}`;
     const register = debugRegisters[item.register.replace(/^progbuf\d+$/, 'progbuf')];
     const { answer } = item;
-    let text = `<h3>${item.write ? 'Write' : 'Read'} <code>${escape(item.register)}</code></h3><p>${escape(register?.about ?? '')}</p><h4 class="side">OpenOCD sent →</h4>${item.write ? `<p class="fact">${word(item.data)}${instruction(item)}</p>${fields(register, item.data)}${item.register === 'command' && item.program ? `<h4>The program that it runs</h4>${ProgramBuffer.table(item.program)}` : ''}` : '<p>The question "what is in this register?"</p>'}${wire(item, item.width, ['operation', ['nothing', 'read', 'write'][item.op] ?? 'reserved'])}<h4 class="side received">← The chip answered</h4>`;
+    let text = `<h3>${item.write ? 'Write' : 'Read'} <code>${escape(item.register)}</code></h3><p>${escape(register?.about ?? '')}</p><h4 class="side">Host request →</h4>${item.write ? `<p class="fact">${word(item.data)}${instruction(item)}</p>${fields(register, item.data)}${item.register === 'command' && item.program ? `<h4>The program that it runs</h4>${ProgramBuffer.table(item.program)}` : ''}` : '<p>A read request for this register</p>'}${wire(item, item.width, ['operation', ['nothing', 'read', 'write'][item.op] ?? 'reserved'])}<h4 class="side received">← Target response</h4>`;
     if (!answer) text += '<p>The answer was not fetched in this recording.</p>';
     else {
       if (answer.op === 3) text += '<p class="failed">Busy. The debug module had not finished the access before. OpenOCD has to clear this and ask again.</p>';
@@ -1010,7 +1014,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   }
 
   function scene() {
-    if (!shown || !chosen) return '<p>Click a bar or a line to see its JTAG signals.</p>';
+    if (!shown || !chosen) return '<p class="empty">Click a bar or a line to see its JTAG signals.</p>';
     signal ??= signalFor();
     if (!signal || signal.index < 0) {
       const { bytes, lost } = shown.entries[chosen.entry];
@@ -1036,7 +1040,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     };
     const start = clocks.findIndex((one) => one.clock === signal.clock);
     return {
-      sides: own?.k === 'access' ? [{ name: 'question', text: 'What was asked', pressed: !signal.answer }, { name: 'answer', text: 'What came back', pressed: signal.answer, missing: own.carrier === undefined && 'The answer was not fetched in this recording' }] : [],
+      sides: own?.k === 'access' ? [{ name: 'question', text: 'Request', pressed: !signal.answer }, { name: 'answer', text: 'Response', pressed: signal.answer, missing: own.carrier === undefined && 'The answer was not fetched in this recording' }] : [],
       before: signal.index > 0,
       after: signal.index < items.length - 1,
       sentence: `This scan of ${count(item.bits, 'bit')} sends <b>${escape(Scans.sends(item))}</b>${before ? `, and brings back the answer to <b>${escape(nameOf(before))}</b>` : ''}.`,
@@ -1086,7 +1090,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
 
   function drawChip() {
     if (!seen || state?.running) {
-      const text = `<p>${session ? state?.running === false ? 'The registers could not be read yet.' : 'The chip is running. Halt it to see this.' : 'The session has ended. Start it to see this.'}</p>`;
+      const text = `<p>${session ? state?.running === false ? 'The registers could not be read yet.' : 'The target is running. Halt it to see this.' : 'The session has ended. Start it to see this.'}</p>`;
       $('listing').innerHTML = text;
       $('chip').hidden = true;
       return;
@@ -1101,7 +1105,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   function drawCode() {
     const { where } = seen;
     if (!where) {
-      $('listing').innerHTML = '<p>Add the ELF file of the application at the top to see its C code and instructions here. It is only read, and nothing is loaded into the chip.</p>';
+      $('listing').innerHTML = '<p class="empty">Add the ELF file of the application at the top to see its C code and instructions here. It is only read, and nothing is loaded into the chip.</p>';
       return;
     }
     const wrong = '<p class="wrong"><b>Not the app on the chip.</b> The chip has other code than this ELF file. Flash the app of this build, or add the ELF file of the app on the chip.</p>';
@@ -1126,7 +1130,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     for (const one of $('point').elements) one.disabled = busy || !halted();
     const rows = list.map(({ address, hard }) => `<li><code>${hex(address)}</code><span>${hard ? 'Hardware' : 'Software'}</span><button data-remove="${hex(address)}"${busy || !halted() ? ' disabled' : ''} aria-label="Remove the breakpoint at ${hex(address)}">Remove</button></li>`).join('');
     const use = triggers === null ? '' : `<p>${taken()} of ${triggers} hardware triggers in use${watched ? `, ${watched} of them by watchpoints` : ''}.</p>`;
-    $('point-list').innerHTML = `${session && !halted() ? '<p>Halt the chip to change breakpoints.</p>' : ''}${rows ? `<ul>${rows}</ul>` : '<p>No breakpoint is set. You can also click the left edge of a line in the code.</p>'}${use}${list.length > 1 ? `<button data-remove="all"${busy || !halted() ? ' disabled' : ''}>Remove all</button>` : ''}`;
+    $('point-list').innerHTML = `${session && !halted() ? '<p>Halt the target to change breakpoints.</p>' : ''}${rows ? `<ul>${rows}</ul>` : '<p>No breakpoint is set. You can also click the left edge of a line in the code.</p>'}${use}${list.length > 1 ? `<button data-remove="all"${busy || !halted() ? ' disabled' : ''}>Remove all</button>` : ''}`;
   }
 
   $('point').addEventListener('submit', async (event) => {
@@ -1162,10 +1166,10 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   function drawMemory() {
     $('cells').innerHTML = memory ? EspMemory.table(memory) : '';
     if (!memory) {
-      $('memory-note').textContent = 'Nothing was read yet. The page reads memory only when you press Read, Read the heap, or Start under Live variables or Who changes it, since reading a peripheral can change it.';
+      $('memory-note').textContent = 'Nothing was read yet. The page reads memory only when you press Read, Read the heap, or Start under Live variables or Write tracking, since reading a peripheral can change it.';
       return;
     }
-    $('memory-note').textContent = `${memory.place ? `This is ${memory.place}. ` : ''}${memory.stale ? 'The chip has run since this was read. ' : ''}${memory.written.size ? 'Underlined values were written and not read back. Press Read to see what the chip holds. ' : ''}${memory.stale || memory.written.size ? '' : 'Click a value to change it. Marked values differ from the read before.'}`;
+    $('memory-note').textContent = `${memory.place ? `This is ${memory.place}. ` : ''}${memory.stale ? 'The target has run since this was read. ' : ''}${memory.written.size ? 'Underlined values were written and not read back. Press Read to see what the chip holds. ' : ''}${memory.stale || memory.written.size ? '' : 'Click a value to change it. Marked values differ from the read before.'}`;
   }
 
   // The list shows the level that OpenOCD has, so also the old one if it did not take the new one.
@@ -1368,7 +1372,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   function drawChanges(found) {
     changed = found;
     $('changes-found').innerHTML = found ? Changes.draw(found) : '';
-    $('changes-about').textContent = found ? '' : 'Name a global or static variable of 1, 2 or 4 bytes. ESP Debug Lab lists each line of code that writes to it, and can halt the chip when it becomes a value. Each write halts the app for a moment, so its timing changes. Writes by DMA are not seen.';
+    $('changes-about').textContent = found ? '' : 'Name a global or static variable of 1, 2 or 4 bytes. ESP Debug Lab lists each line of code that writes to it, and can halt the target when it becomes a value. Each write halts the app for a moment, so its timing changes. Writes by DMA are not seen.';
   }
   const followChanges = () => during(async () => {
     const [name, until] = ['changes-name', 'changes-until'].map((id) => $(id).value.trim());
@@ -1389,7 +1393,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       }
       if (answer.by) sayChanges(`Halted at the value after ${count(writes, 'write')}.`);
       else if (answer.full) sayChanges(`Stopped after ${count(writes, 'write')}, since each one slows the app down. It runs on.`);
-      else if (answer.stopped) sayChanges(`The chip halted for another reason after ${count(writes, 'write')}, such as a crash or a breakpoint.`, true);
+      else if (answer.stopped) sayChanges(`The target halted for another reason after ${count(writes, 'write')}, such as a crash or a breakpoint.`, true);
       else {
         ({ state } = await ask('changes', { id: session.id, stop: true }));
         sayChanges(`Stopped after ${count(writes, 'write')}.`);
@@ -1411,7 +1415,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   drawChanges(null);
 
   // The heap of the halted app. A reading stays until the next one, and says when it was taken.
-  function sayHeap(text = 'Halt the chip, then read. It needs the ELF file of the app.', bad = false) {
+  function sayHeap(text = 'Halt the target, then read. It needs the ELF file of the app.', bad = false) {
     $('heap-said').textContent = text;
     $('heap-said').classList.toggle('bad', bad);
   }
@@ -1510,8 +1514,8 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     spots = value;
     if (spots?.list.length) Hotspots.draw($('spots-found'), spots.list, aside ? null : openSpot);
     else $('spots-found').textContent = '';
-    $('spots-about').textContent = !spots ? 'No function was searched yet. Press Find hotspots while the app runs.'
-      : `${spots.about} A line fill is a miss, for which a line came from flash or PSRAM. The numbers are the middle of up to 10 calls, with everything that ran until the function came back, so also other functions, interrupts and tasks. A function with few line fills in one call can still cost much if it is called often.`;
+    $('spots-about').innerHTML = !spots ? 'No function was searched yet. Press Find hotspots while the app runs.'
+      : `${DebugWords.sure('estimated')}The candidate score says how well the time in a function goes with the misses, from 0 to 100. ${escape(spots.about)}<br>The chip counted the line fills and the accesses. A line fill is a miss, for which a line came from flash or PSRAM. The numbers are the middle of up to 10 calls, with everything that ran until the function came back, so also other functions, interrupts and tasks. A function with few line fills in one call can still cost much if it is called often.`;
   }
   const openSpot = ({ name, address }) => during(async () => {
     const { where } = await ask('source', { id: session?.id, address });
@@ -1525,7 +1529,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     spots.list = Hotspots.add(spots.list, found);
     drawSpots();
   }
-  const ended = () => (state.running ? '' : ' The chip has halted, which may be a crash.');
+  const ended = () => (state.running ? '' : ' The target has halted, which may be a crash.');
   // Both use the same counters, so the monitor ends first. What it counted stays.
   async function freeCounters() {
     if (counted?.on) await stopCache();
@@ -1550,7 +1554,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
         if (answer.problem) trouble = ` ${answer.problem}`;
         if (!answer.more) break;
       }
-      if (!answer.count) return saySpots(trouble.trim() || (state.running ? 'No sample could be counted, since the app clears the counters itself.' : 'The chip did not run on until the end of the first sample.'), true);
+      if (!answer.count) return saySpots(trouble.trim() || (state.running ? 'No sample could be counted, since the app clears the counters itself.' : 'The target did not run on until the end of the first sample.'), true);
       saySpots(`Reading ${count(answer.count, 'sample')}. This can take half a minute.`);
       const { list, fills, count: samples } = await ask('suspects', { id: session.id });
       drawSpots({ about: `The suspects come from ${count(samples, 'sample')}.`, list: list.map((one) => ({ ...one, why: 'waiting' })) });
@@ -1579,7 +1583,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     hearSpot(answer);
     drawChip();
     const { name, calls, fills, why } = answer;
-    saySpots(calls ? `${name} has ${count(fills.middle, 'line fill')} in one call, from ${count(calls, 'call')}.${ended()}` : `${{ quiet: `${name} was not called while ESP Debug Lab waited.`, slow: `One call of ${name} takes longer than 3 s, or it never returns.`, cleared: 'The counters were cleared or ran full during the call.', stopped: 'The chip stopped before the call was over.' }[why]}${why === 'stopped' ? '' : ended()}`, !calls || Boolean(ended()));
+    saySpots(calls ? `${name} has ${count(fills.middle, 'line fill')} in one call, from ${count(calls, 'call')}.${ended()}` : `${{ quiet: `${name} was not called while ESP Debug Lab waited.`, slow: `One call of ${name} takes longer than 3 s, or it never returns.`, cleared: 'The counters were cleared or ran full during the call.', stopped: 'The target stopped before the call was over.' }[why]}${why === 'stopped' ? '' : ended()}`, !calls || Boolean(ended()));
   }
   const searcher = (work) => () => during(() => work().catch((error) => {
     saySpots(error.message, true);
@@ -1610,7 +1614,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     $('trace-said').classList.toggle('bad', bad);
   }
   const nothing = {
-    calls: 'Nothing was traced yet. Press Start, let the app run or crash, then Stop and read.',
+    calls: 'Nothing was traced yet. Press Start, let the app run or crash, then Stop and retrieve trace.',
     hot: 'No profile was taken yet. Press Profile while the app runs.',
   };
   // The statistics of the trace, worked out once for each, and how they are shown.
@@ -1647,7 +1651,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     const stats = view === 'stats';
     const content = text ? traced?.[view] : profiled?.[view];
     $('trace-save').hidden = text || stats || !profiled;
-    $('trace-about').textContent = text || stats ? traced?.about ?? '' : profiled?.about ?? '';
+    $('trace-about').innerHTML = text || stats ? escape(traced?.about ?? '') : profiled ? DebugWords.sure('estimated') + escape(profiled.about) : '';
     for (const button of document.querySelectorAll('[data-trace]')) button.setAttribute('aria-pressed', button.dataset.trace === view);
     $('trace-stats').hidden = !stats;
     $('trace-profiled').hidden = text || stats || !content;
@@ -1668,7 +1672,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     // The newest is at the end.
     $('trace').scrollTop = text && traced ? $('trace').scrollHeight : 0;
   }
-  const replaces = 'The chip still has the trace of its last crash, which a new one replaces. Press Read to keep it,';
+  const replaces = 'The chip still has the trace of its last crash, which a new one replaces. Press Retrieve crash trace under Instruction trace to keep it,';
   async function startTrace() {
     sayTrace('Starting.');
     const answer = await ask('trace', { id: session.id, start: true, sure });
@@ -1676,7 +1680,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     if (sure) return sayTrace(`${replaces} or Start once more.`, true);
     await take(answer);
     return answer.failed ? sayTrace(answer.output.map((one) => one.text).join(' '), true)
-      : sayTrace(`The trace runs. Let the app work or crash, then stop it.${state.running ? '' : ' The chip is halted, so press Resume first.'} A reset ends the trace without a result.`);
+      : sayTrace(`The trace runs. Let the app work or crash, then stop it.${state.running ? '' : ' The target is halted, so press Resume first.'} A reset ends the trace without a result.`);
   }
   async function stopTrace() {
     sayTrace('Reading the trace. This can take some seconds.');
@@ -1710,7 +1714,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
         sure = false;
         state = answer.state;
         tracing = answer.tracing;
-        if (answer.crashed && answer.count) trouble = 'The app crashed, and the chip still has the trace of that. Press Read to get it.';
+        if (answer.crashed && answer.count) trouble = 'The app crashed, and the chip still has the trace of that. Press Retrieve crash trace to get it.';
         else if (answer.problem && (state.running || tracing)) trouble = answer.problem;
         if (!answer.more) break;
       }
@@ -1726,7 +1730,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       sure = true;
       return sayTrace(`${replaces} or Profile once more.`, true);
     }
-    if (!answer.count) return sayTrace(trouble ?? (state.running ? 'The app did not run on until the end of the first sample.' : 'The chip is halted. Press Resume first, since a profile needs a running app.'), true);
+    if (!answer.count) return sayTrace(trouble ?? (state.running ? 'The app did not run on until the end of the first sample.' : 'The target is halted. Press Resume first, since a profile needs a running app.'), true);
     const { count: samples } = answer;
     terminal.tell('esp riscv_trace start loop, esp riscv_trace stop', `ESP Debug Lab took ${count(samples, 'sample')} for a profile.`);
     sayTrace(`Reading ${count(samples, 'sample')}. This can take some seconds.`);
@@ -1943,7 +1947,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   }));
   $('crash-elf').addEventListener('click', () => $('file').click());
   // What stands beside the button. A warning is there too, where the reader looks.
-  function sayCrash(text = 'From the core dump in the UART console, or else from the halted chip, with the tools of ESP-IDF.', bad = false) {
+  function sayCrash(text = 'From the core dump in the UART console, or else from the halted target, with the tools of ESP-IDF.', bad = false) {
     $('crash-how').textContent = text;
     $('crash-how').classList.toggle('bad', bad);
     $('crash-elf').hidden = field ? crashed !== null : !(bad && (fits === undefined || fits === false));
@@ -1955,8 +1959,10 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     const button = target.closest('button, tr[data-entry]');
     const data = button?.dataset ?? {};
     if (data.do && data.do !== 'send') operate(data.do);
-    else if (data.show !== undefined) show(done[Number(data.show)]);
-    else if (data.zoom) {
+    else if (data.show !== undefined) {
+      show(done[Number(data.show)]);
+      if (shown.kind !== 'capture') summarize(shown);
+    } else if (data.zoom) {
       lanes.press(data.zoom);
     } else if (data.tab) tab(data.tab);
     else if (data.jtag) tab(data.jtag);
@@ -2016,7 +2022,19 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     box.innerHTML = boards.length ? boards.map((one) => `<button data-board="${escape(one.id)}">Connect to ${escape(one.name)}<small>${escape(one.files.join(', '))}</small></button>`).join('')
       : '<p>No chip was found. Check the cable and that it is in the USB port for JTAG. If another OpenOCD uses the adapter, end that first.</p>';
   }
-  $('find').addEventListener('click', () => during(() => findBoards($('boards'))));
+  // The page on github.io has no server that could look for a board.
+  if (!local) {
+    $('find').textContent = 'Set up live debugging';
+    $('find').setAttribute('aria-controls', 'setup');
+    $('find').setAttribute('aria-expanded', false);
+    $('find-note').textContent = 'Needs a small server on your computer.';
+  }
+  $('find').addEventListener('click', () => {
+    if (local) return during(() => findBoards($('boards')));
+    $('setup').hidden = !$('setup').hidden;
+    $('find').setAttribute('aria-expanded', !$('setup').hidden);
+    return undefined;
+  });
   for (const [id, go] of [['boards', (board) => connect({ board })], ['crash-boards', searchOn]]) {
     $(id).addEventListener('click', (event) => {
       const board = event.target.closest('[data-board]')?.dataset.board;
@@ -2061,7 +2079,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     meant = new Set();
     drawMemory();
     $('register-answer').textContent = '';
-    $('elf-name').textContent = 'Add an ELF file';
+    $('elf-name').textContent = 'Add application ELF';
     drawFit(undefined);
     $('name').textContent = answer.board.replace(/ chip\b| \(.*/g, '');
     present(false);
@@ -2070,7 +2088,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     allowMemory(['cells', 'live', 'changes', 'heap']);
     document.title = `${answer.target}, debugged`;
     $('happened').innerHTML = headline('Now', '', [null, `OpenOCD ${escape(answer.version ?? '')} found the chip in ${span(answer.took)}.`]);
-    $('next').innerHTML = headline('Next', '', [null, state.running ? 'Press Halt, then Step, and look where the time goes.' : 'The chip is halted. Press Step, and look where the time goes.']);
+    $('next').innerHTML = headline('Next', '', [null, state.running ? 'Press Halt, then Step instruction, and look where the time goes.' : 'The target is halted. Press Step instruction, and look where the time goes.']);
     // The first recording is the search for the chip and its examination.
     second = null;
     await add(answer.recording);
@@ -2111,7 +2129,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       if (unseen) await during(inspect);
       if (halted) {
         const point = points.list.some((one) => one.address === state.pc);
-        const why = !point ? 'The chip halted without a command' : yours.has(state.pc) ? 'The chip reached your breakpoint' : 'The app crashed';
+        const why = !point ? 'The target halted without a command' : yours.has(state.pc) ? 'The target reached your breakpoint' : 'The app crashed';
         $('happened').innerHTML = headline('Now', '', [null, coded(`${why}, at ${place()}.`)]);
       } else if (state.running) forget();
       if (halted || unseen || started) drawChip();
@@ -2148,7 +2166,6 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     document.body.removeAttribute('data-bare');
     $('tab-jtag').hidden = false;
     $('origin').hidden = true;
-    $('help').hidden = false;
     $('session').hidden = $('logbook').hidden = $('program').hidden = true;
     $('start').hidden = false;
     uart.stop();
@@ -2195,7 +2212,6 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     else delete document.body.dataset.file;
     $('keep').hidden = Boolean(file);
     $('origin').hidden = false;
-    $('help').hidden = true;
     $('origin').textContent = file === 'session' ? 'A saved session' : file ? `A ${file} from a file` : origin;
     if (file) {
       last = null;
@@ -2238,7 +2254,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
 
   function replace({ recordings, lines, log, uart: heard, crash, trace = null, profile = null, cache = null, spots: found = null, variables = null, heap = null, changes = null }) {
     done = recordings;
-    shown = second = told = null;
+    shown = second = null;
     others = [];
     terminal.fill({ lines, log });
     uart.fill(heard);
@@ -2282,7 +2298,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     replace({ recordings: [], lines: [], log: [], uart: [], crash: null });
     field = { bytes, panic };
     $('name').textContent = file.name;
-    $('elf-name').textContent = 'Add an ELF file';
+    $('elf-name').textContent = 'Add application ELF';
     document.title = `${file.name}, ${kind}`;
     $('happened').innerHTML = headline(panic ? 'Crash log' : 'Core dump', '', [null, `${escape(file.name)}. Nothing is connected.`]);
     $('next').innerHTML = headline('Next', '', [null, 'Add the ELF file of the app that made it. It must be from the same build.']);
@@ -2342,10 +2358,10 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       leave();
       throw new Error('This session file is damaged.');
     }
-    told = last;
     const saved = new Date(about.saved);
     $('happened').innerHTML = headline('Session', '', [null, `${escape(file.name)}${Number.isNaN(saved.getTime()) ? '' : `, saved on ${saved.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`}${about.openocd ? ` with OpenOCD ${escape(about.openocd)}` : ''}. Nothing is connected.${unknown.length ? ` It also holds ${escape(unknown.join(', '))}, which this page cannot show.` : ''}`]);
-    $('next').innerHTML = bare ? '' : last.failed ? headline('Why', '', [last.command, reason(last)]) : headline('Cost', '', [last.command, escape(verdict(last))]);
+    if (bare) $('next').textContent = '';
+    else summarize(last);
     drawButtons();
     tab(bare ? 'crash' : 'detail');
   }
@@ -2424,6 +2440,18 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     }
     return undefined;
   });
+  // An example is a saved session that comes with the page. It opens where its story is.
+  for (const button of document.querySelectorAll('[data-example]')) {
+    button.addEventListener('click', () => during(async () => {
+      const name = `${button.dataset.example}.zip`;
+      const response = await fetch(`samples/${name}`).catch(() => null);
+      if (!response?.ok) throw new Error('The example could not be loaded.');
+      const file = new File([await response.blob()], name);
+      await openSession(await SessionFile.read(file), file);
+      for (const one of button.dataset.show.split(' ')) document.querySelector(one).click();
+    }));
+  }
+
   // The first eight bytes say what a dropped file is, whatever its name.
   const isCapture = async (file) => String.fromCharCode(...new Uint8Array(await file.slice(0, 8).arrayBuffer())) === '\x89OUJT\r\n\x1a';
   for (const id of ['capture', 'more']) {

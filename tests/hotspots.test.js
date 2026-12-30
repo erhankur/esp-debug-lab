@@ -122,5 +122,5 @@ test('a count that OpenOCD could not finish says how the chip stands', async () 
   const { esp } = session(async () => '1 stuck');
   esp.look = async () => ({ running: esp.points.list.length === 0 });
   esp.lookForPoints = async () => { esp.points = { list: [{}], watched: 0 }; return esp.points; };
-  await assert.rejects(countCalls(esp, 0x42000000), /stuck\. The chip was left halted\. A breakpoint is still set\.$/);
+  await assert.rejects(countCalls(esp, 0x42000000), /stuck\. The target was left halted\. A breakpoint is still set\.$/);
 });

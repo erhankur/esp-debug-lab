@@ -32,7 +32,7 @@ test('a damaged TCB shows the text over it and the variable before it', () => {
   const [inside] = find({ top: 0 }, [...symbols, symbol('s_meter', 8, 200)]);
   assert.deepEqual([inside.text, inside.before.name, inside.before.inside], [null, 's_meter', true]);
   const page = Crash.draw({ from: 'file', tool: 'x', text: 'Crash: x', spoiled: [one, inside] });
-  assert.match(page, /TCB of the task &#60;b&#62;one.*0x72657465.*Basement water meter.*16 bytes before it.*Look here first.*s_label.*just before/s);
+  assert.match(page, /TCB of the task &#60;b&#62;one.*0x72657465.*Basement water meter.*16 bytes before it.*Primary suspect.*s_label.*just before/s);
   assert.doesNotMatch(page, /<b>one/);
 });
 
@@ -71,6 +71,6 @@ test('a return address was overwritten if the task came from there to a place wi
   assert.doesNotMatch(found, /data-writer="return"/);
   const [one] = find({ top: 0 });
   const both = Crash.draw({ from: 'file', tool: 'x', text: 'Crash: x', spoiled: [one, { ...one, at: 8, task: 'two' }], by: [{ of: 'heap', calls: [] }, { of: 'task', tcb: 8, calls: ['read() at main/a.c:3'], source: null }] }, true);
-  assert.match(both, new RegExp(`data-writer="task" data-at="${one.at}".*task two is damaged.*Written by read`, 's'), 'the writer stands at its own task');
+  assert.match(both, new RegExp(`data-writer="task" data-at="${one.at}".*task two is damaged.*>Confirmed</span> Written by read`, 's'), 'the writer stands at its own task');
   assert.equal(both.match(/Written by/g).length, 1);
 });

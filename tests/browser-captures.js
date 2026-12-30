@@ -53,7 +53,7 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   assert.deepEqual(await run('["start", "session", "commands"].map((id) => document.getElementById(id).getClientRects().length)'), [0, 0, 0]);
   assert.ok(await run('document.querySelectorAll("#log-lines .line").length < 100'), 'only the lines in sight are drawn');
   // The error at the end is only a consequence, which no entry explains by itself.
-  assert.match(await text('log-reasons'), /^Add your sdkconfig.*Other errors and warnings 1.*auto_probe failed$/s);
+  assert.match(await text('log-reasons'), /^Add sdkconfig.*Other errors and warnings 1.*auto_probe failed$/s);
   await click('[data-command="7"]');
   assert.match(await run('document.querySelector("#log-lines .chosen").textContent'), /command - reg a7$/);
   await shoot('log-open', false);
@@ -171,7 +171,7 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   // A failure is seen while its step is closed.
   await theme('dark');
   await open(synthetic('failed-in'));
-  assert.match(await text('tree'), /1 USB transfer failed.*USB recovery started.*USB recovery succeeded.*ask/s);
+  assert.match(await text('tree'), /1 USB transfer failed.*USB recovery started.*USB recovery succeeded.*read hart state/s);
   assert.equal(await run('document.querySelector("#tree .step").textContent.includes("accepted")'), false, 'a step without an answer claims no success');
   assert.ok(await run('document.querySelectorAll("#lanes .wrong-call").length > 0'));
   await unfold('step');
@@ -270,13 +270,16 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   }
 
   // The second sample has only a crash, with the line that did the damage.
-  await open(path.join(__dirname, '..', 'samples', 'heap-crash.zip'));
+  await open(path.join(__dirname, '..', 'web', 'samples', 'heap-crash.zip'));
   assert.equal(await text('problem'), '');
-  assert.match(await run('document.getElementById("crash-found").textContent'), /Written by copy_name\(\).*s_readings Queue, full, 6 of 6 items.*s_radio Mutex, held.*upload\s*holds it/s);
+  assert.match(await run('document.getElementById("crash-found").textContent'), /Corrupting write by copy_name\(\).*s_readings Queue, full, 6 of 6 items.*s_radio Mutex, held.*upload\s*holds it/s);
 
   // The sample of the README shows every result of the Memory tab without a chip.
-  await open(path.join(__dirname, '..', 'samples', 'esp32c5-session.zip'));
+  await open(path.join(__dirname, '..', 'web', 'samples', 'esp32c5-session.zip'));
   assert.equal(await text('problem'), '');
+  assert.match(await text('next'), /^Command timing resume 4\.0 ms in total/);
+  await click('#history>button:nth-of-type(4)');
+  assert.match(await text('next'), /^Command timing step 46\.1 ms in total/, 'the summary belongs to the chosen command');
   await click('#tab-memory');
   assert.deepEqual(await run('[...document.querySelectorAll("[data-memory]:not([hidden])")].map((one) => one.dataset.memory)'), ['live', 'changes', 'heap']);
   await click('[data-memory=changes]');
@@ -291,6 +294,17 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   await click('#close');
   assert.equal(await run('document.getElementById("start").hidden'), false);
   await shoot('capture-start', false);
+
+  // Each example of the start page opens at its own place.
+  for (const [index, there] of [[0, '#crash-found'], [1, '#memory-live'], [2, '#jtag'], [3, '#trace-profiled'], [4, '#cache-spots']]) {
+    await run(`document.querySelectorAll('[data-example]')[${index}].click()`);
+    await until(`document.body.dataset.busy === undefined && document.querySelector('${there}').getClientRects().length`, `example ${index + 1} did not open at ${there}`);
+    assert.equal(await text('problem'), '');
+    if (index === 2) assert.match(await text('detail'), /tselect/);
+    if (index === 2) assert.match(await run('document.querySelector("#history [aria-pressed=true]").textContent'), /^4\. step/);
+    await shoot(`example-${index + 1}`, false);
+    await click('#close');
+  }
 
   // A core dump from a file waits for the ELF file of its app, and needs no chip.
   const place = fs.mkdtempSync(path.join(os.tmpdir(), 'esp-debug-lab-files-'));

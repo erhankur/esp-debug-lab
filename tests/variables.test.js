@@ -88,7 +88,7 @@ test('every command makes a gap and asks for the app again before the next value
   monitor.interrupt('the chip has changed its state');
   chip.state = 'halted';
   await look();
-  assert.deepEqual([monitor.report().paused, chip.reads, esp.compared], ['the chip is halted', 2, 1]);
+  assert.deepEqual([monitor.report().paused, chip.reads, esp.compared], ['the target is halted', 2, 1]);
   chip.state = 'running';
   // While nobody knows the app, its variables are not read.
   for (esp.same of [null, 'code']) await look();

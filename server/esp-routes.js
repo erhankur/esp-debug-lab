@@ -509,7 +509,7 @@ function createEsp(place) {
       if ((typeof panic !== 'string' || !panic) && other) throw refuse('This ELF file is not from the app on the chip, so the crash cannot be found. Choose the ELF file of the build that is flashed.');
       if (typeof panic !== 'string' || !panic) {
         if (stands) return stands();
-        throw refuse('The chip is not halted in a crash, and the UART console has no core dump and no registers of one. If the app hangs or you think that the heap is damaged, halt the chip and press again.');
+        throw refuse('The target is not halted in a crash, and the UART console has no core dump and no registers of one. If the app hangs or you think that the heap is damaged, halt the target and press again.');
       }
       // This tool does not look whether the file fits.
       if (typeof printed === 'string' && printed && !found.sha.startsWith(printed)) throw refuse('The crash in the UART console is that of another app than this ELF file.');
@@ -596,7 +596,7 @@ function createEsp(place) {
       const hunt = start ? { places: ((['heap', 'task', 'return'].includes(of) && found.places?.[of]) || []).filter((one) => of !== 'task' || one.task === task), of, frees: [], more: null } : found.search?.hunt;
       if (!hunt) throw refuse('The search has ended. Start it again.');
       const [damage, ...others] = hunt.places;
-      if (!damage) throw refuse('Explain the crash first. It says which memory was damaged.');
+      if (!damage) throw refuse('Analyze crash first. It says which memory was damaged.');
       const { at, kind, control, owner, least, highest, value: wrong } = damage;
       // FreeRTOS keeps the stack pointer of each task at such an address.
       const sound = (value) => (owner ? value === owner : value % 16 === 0 && value >= least && value <= highest);

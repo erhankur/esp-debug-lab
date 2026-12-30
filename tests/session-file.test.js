@@ -276,7 +276,9 @@ test('the hotspots are saved with it', async () => {
 });
 
 test('the sample of the README opens', async () => {
-  const session = await SessionFile.read(new Blob([fs.readFileSync(path.join(__dirname, '..', 'samples', 'esp32c5-session.zip'))]));
+  const session = await SessionFile.read(new Blob([fs.readFileSync(path.join(__dirname, '..', 'web', 'samples', 'esp32c5-session.zip'))]));
+  const steps = session.recordings.flatMap(({ groups }) => groups.map(({ text }) => text));
+  assert.ok(steps.includes('request hart resume') && !steps.some((text) => /^ask /.test(text)), 'an old name of a step stayed');
   assert.equal(session.recordings.length, 11);
   for (const part of ['crash', 'trace', 'profile', 'cache', 'spots', 'variables', 'changes', 'heap']) assert.ok(session[part], `it has no ${part}`);
 });

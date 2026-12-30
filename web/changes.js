@@ -1,4 +1,4 @@
-// The code that writes to a variable, as the watchpoint of the chip saw it.
+// The code that writes to a variable, as the hardware watchpoint saw it.
 'use strict';
 const Changes = {};
 {
@@ -28,7 +28,7 @@ const Changes = {};
     const lines = Changes.lines(rows);
     const most = lines[0]?.writes ?? 1;
     const calls = by?.calls.map(escape).join('\n');
-    return (by ? `<section class="reason"><h4>${escape(name)} changed from ${say(by.was, size)} to ${say(by.now, size)} here</h4><p>This was ${Crash.where(by)}. The chip is halted behind this write.</p>${Crash.source(by.source)}<p>Its calls, the innermost first</p><pre>${calls}</pre></section>` : '')
+    return (by ? `<section class="reason"><h4>${Words.sure('confirmed')}${escape(name)} changed from ${say(by.was, size)} to ${say(by.now, size)} here</h4><p>Target halted immediately after the write, ${Crash.where(by)}.</p>${Crash.source(by.source)}<p>Call stack</p><pre>${calls}</pre></section>` : '')
       + lines.map(({ by: code, pc, writes, was, now }) => `<section class="writer"><h3>${escape(place(code))}<small>${bits(pc, 4)}</small></h3>${said(code)}${code.caller ? `<p>Called by ${escape(place(code.caller))}</p>${said(code.caller)}` : ''}
 <div><span class="track"><span class="bar-of" style="width:${100 * writes / most}%"></span></span><b>${whole(writes)} ${writes === 1 ? 'write' : 'writes'}</b><span>last ${say(was, size)} → ${say(now, size)}</span></div></section>`).join('');
   };

@@ -17,8 +17,9 @@ More in the [pictures of the other features](images/README.md).
 **Find out why it crashed**
 
 - **Explain a crash**: the reason, the source line, the calls that led there, and the code and registers of each task.
+- **See how sure each finding is**: confirmed, likely or estimated, and why.
 - **Analyse a crash from the field, without a board**: from a core dump file, or from a UART log with the registers and the stack.
-- **Find who damaged the heap**: a block written past its end, used after it was freed or freed twice, and in many cases the line that did it.
+- **Analyze heap corruption**: a block written past its end, used after it was freed or freed twice, and in many cases the line that did it.
 - **Find a deadlock**: which task waits for which mutex, who holds it, and the line where it waits. Also on a chip that you halt by hand.
 - **Find who overwrote a task (TCB) or a return address on the stack**: what was damaged, and the line that wrote it.
 - **Continue from a core dump on a board** with the same build, to find the line that did the damage.
@@ -28,11 +29,11 @@ More in the [pictures of the other features](images/README.md).
 **Look into the running app**
 
 - **Watch variables live** while the app runs: global and static ones, also those inside a function, and fields of a struct.
-- **Find who changes a variable**, or halt when it becomes a certain value.
+- **Track the writes to a variable**, or halt when it becomes a certain value.
 - **See the heap**: every block, what it holds and who points to it.
 - **Trace instructions**: the last calls and instructions before a stop or a crash.
-- **Profile a running app**: hot lines and a flame graph, which can be saved for speedscope.
-- **Monitor the cache**: accesses and misses, live, and the functions that cause them.
+- **Profile a running app**: source hotspots and a flame graph, which can be saved for speedscope.
+- **Monitor the cache**: accesses and misses, live, and the functions with the most line fills.
 
 **Look inside the debugger**
 
@@ -40,7 +41,7 @@ More in the [pictures of the other features](images/README.md).
 - **JTAG commands**: each scan of a command, the debug registers it reads or writes, and what their fields and error codes mean.
 - **JTAG signals**: TCK, TMS, TDI and TDO, bit by bit.
 - **Timing**: where the time of a command went, and two commands side by side.
-- **Problems**: failed commands and OpenOCD errors in plain words, with possible causes. Your `sdkconfig` makes them more exact.
+- **Diagnostics**: failed commands and OpenOCD errors in plain words, with possible causes. Your `sdkconfig` makes them more exact.
 
 **Debug as usual**
 
@@ -52,30 +53,27 @@ More in the [pictures of the other features](images/README.md).
 **Keep and share**
 
 - **Save a session** in one file, and open all of it later without the chip.
-- **Open files** of many kinds, such as core dumps, logs and USB/JTAG recordings. See [Files that open](#files-that-open).
+- **Open files** of many kinds, such as core dumps, logs and USB/JTAG recordings. See [Supported file formats](#supported-file-formats).
 
 ## Try it
 
 ### Without a board
 
-1. Download a sample. Both come from a real ESP32-C5.
-   - [esp32c5-session.zip](https://github.com/erhankur/esp-debug-lab/raw/master/samples/esp32c5-session.zip), a debug session with a bit of everything.
-   - [heap-crash.zip](https://github.com/erhankur/esp-debug-lab/raw/master/samples/heap-crash.zip), the same crash as in the second picture above, from its core dump.
-2. Open <https://erhankur.github.io/esp-debug-lab/>, press **Open a file** and choose it.
+Open <https://erhankur.github.io/esp-debug-lab/> and choose one of the examples. They come from a real ESP32-C5.
 
-The first sample has all of this:
+One is the crash of the second picture above, from its core dump. The others open different places of one debug session, which has all of this:
 
 | Look at | What you see |
 | --- | --- |
-| Timeline and Traffic | eleven debugger commands, such as a halt and a single step, down to the bits on the wire |
+| Timeline and Transaction log | eleven debugger commands, such as a halt and a single step, down to the bits on the wire |
 | Memory, Live variables | a queue that fills up and loses 187 samples |
-| Memory, Who changes it | the line that counts the first lost sample, and its calls |
+| Memory, Write tracking | the line that counts the first lost sample, and its calls |
 | Memory, Heap | the blocks of the heap at that moment, who owns them and what they hold |
-| Instruction trace | the last calls and instructions, the hot lines and a flame graph |
-| Cache monitor | the misses of the app, and in Hotspots the function `busy_app`, which causes most of them |
-| Crash | a null pointer in `draw_text()`, and the calls that led there |
+| Instruction trace | the last calls and instructions, the source hotspots and a flame graph |
+| Cache monitor | the misses of the app, and in Hotspots the function `busy_app`, which has the most line fills |
+| Crash analysis | a null pointer in `draw_text()`, and the calls that led there |
 
-### Files that open
+### Supported file formats
 
 Press **Open a file** on the start page, or drop the file there. Everything stays on your computer.
 
@@ -116,7 +114,7 @@ Some parts need changes to OpenOCD and `esp-riscv-trace` that are still in inter
 | Needs | For |
 | --- | --- |
 | Custom OpenOCD branch | making new USB/JTAG recordings (`.oujt`). Opening them works without it |
-| Custom `esp-riscv-trace` branch | the hot lines of a profile, and the statistics of a whole trace |
+| Custom `esp-riscv-trace` branch | the source hotspots of a profile, and the statistics of a whole trace |
 
 If you have the OpenOCD branch, build it and start the server with `ESP_OPENOCD=/path/to/openocd-esp32 node server/server.js`. Install the `esp-riscv-trace` branch into the Python environment of ESP-IDF.
 
@@ -124,7 +122,7 @@ If you have the OpenOCD branch, build it and start the server with `ESP_OPENOCD=
 
 | Feature | Chips | Also needs |
 | --- | --- | --- |
-| Live variables, who changes a variable | all RISC-V | |
+| Live variables, write tracking | all RISC-V | |
 | Crash explanation, heap, deadlocks, stacks | all RISC-V | ESP-IDF with `esp-coredump` 1.18 or newer |
 | Instruction trace, profile | all RISC-V except ESP32-C2 and ESP32-C3 | `esp-riscv-trace` 0.4.0 or newer, and an app built with `CONFIG_ESP_RISCV_TRACE_ENABLE` and `CONFIG_ESP_RISCV_TRACE_OPENOCD` |
 | Cache monitor | ESP32-C5, ESP32-P4 | |

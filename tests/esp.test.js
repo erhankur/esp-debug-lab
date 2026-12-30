@@ -177,7 +177,7 @@ test('a step is put into pieces with a reason, and no access gets lost', () => {
     assert.deepEqual(groups.flatMap((one) => one.items).sort((one, other) => one - other), items.map((_, index) => index), command);
     if (command !== 'step') continue;
     assert.ok(groups.filter((one) => one.cause === 'watchdogs').length >= 10);
-    assert.ok(groups.some((one) => one.text === 'ask the hart to run'));
+    assert.ok(groups.some((one) => one.text === 'request hart resume'));
     const recorded = { time: end - begin, entries: read.map((one) => ({ ...one, t: one.t - begin })), items, groups, speed: 24000 };
     const sum = EspTime.summary(recorded);
     // The parts are the whole, whichever way it is cut.
@@ -361,7 +361,7 @@ const notesOf = (core) => {
   return notes;
 };
 
-test('a crash is explained from the halted chip, or else from what the app printed', async () => {
+test('a crash is explained from the halted target, or else from what the app printed', async () => {
   const base32 = 0x40800000;
   const ram = Buffer.alloc(0x60000);
   const names = [['g_exc_frames', base32 + 0x100, 8], ['pxCurrentTCBs', base32 + 0x110, 8], ['port_uxInterruptNesting', base32 + 0x118, 8], ['g_esp_riscv_trace_snapshot', base32 + 0x200]];
@@ -499,7 +499,7 @@ test('the heap of a halted app is read', async () => {
     await send([['s_other', base32 + 0x5100]]);
     assert.match((await ask('heap', { id })).error, /has no heap/);
     await send([['registered_heaps', list], ['s_name', base32 + 0x5100]]);
-    assert.match((await ask('heap', { id })).error, /Halt the chip first/);
+    assert.match((await ask('heap', { id })).error, /Halt the target first/);
     await ask('command', { id, command: 'halt' });
     assert.match((await ask('heap', { id })).error, /layout of the heap could not be read/);
     process.env.STAND_IN_TASKS = tasks({ heap: layout });
@@ -531,7 +531,7 @@ test('breakpoints are listed, checked and taken back', async () => {
   process.env.STAND_IN_END = report;
   const { boards } = await ask('find');
   const { id } = await ask('connect', { board: boards[0].id });
-  assert.match((await ask('locate', { id, place: '0x40800dbe' })).error, /Halt the chip first/);
+  assert.match((await ask('locate', { id, place: '0x40800dbe' })).error, /Halt the target first/);
   await ask('command', { id, command: 'halt' });
   assert.deepEqual(await ask('locate', { id, place: '0x40800dbe' }), { status: 200, address: 0x40800dbe, size: 2 });
   assert.match((await ask('locate', { id, place: 'app_main' })).error, /need the ELF file/);
@@ -876,7 +876,7 @@ test('the function with the cache misses is found and counted', async () => {
     assert.match((await ask('suspect', { id, first: true })).error, /Stop the Cache Monitor first/);
     await ask('cache', { id });
     await ask('command', { id, command: 'halt' });
-    assert.match((await ask('calls', { id, place: 'app_main' })).error, /The chip is halted/);
+    assert.match((await ask('calls', { id, place: 'app_main' })).error, /The target is halted/);
     await ask('command', { id, command: 'bp 0x42000000 2 hw' });
     await ask('command', { id, command: 'resume' });
     for (const name of ['suspect', 'calls']) assert.match((await ask(name, { id, first: true, place: 'app_main' })).error, /Remove your breakpoints/);

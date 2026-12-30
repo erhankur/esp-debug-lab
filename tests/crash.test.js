@@ -57,7 +57,7 @@ test('a crash that a debugger stopped has neither, also after an older one', () 
 });
 
 test('the answer says what the hardware trace did, and the core dump is folded', () => {
-  global.DebugWords = { escape: (text) => text.replaceAll('<', '&lt;') };
+  global.DebugWords = { ...require('../web/debug-words.js'), escape: (text) => text.replaceAll('<', '&lt;') };
   global.ToolText = { paint: global.DebugWords.escape };
   const draw = (more) => Crash.draw({ from: 'chip', tool: 'esp-coredump', text: 'Crash: abort', ...more });
   assert.match(draw({ trace: 'none' }), /A hardware trace would say more/);
@@ -186,7 +186,7 @@ test('damage of the heap comes before the crash, and names are only text', () =>
   assert.match(draw({}, true), /behind <code>s_&lt;b>x.*16 bytes at 0x40801000.*&lt;i>long.*data-writer="heap".*The app crashed/s);
   assert.doesNotMatch(draw({}), /<button data-(writer|heap)/, 'a saved crash has no chip to search on');
   const found = draw({ by }, true);
-  assert.match(found, /Written by copy\(\) at main\/a\.c:2.*task &lt;u>t.*<mark> +2 +a&lt;b;<\/mark>.*Show the block/s);
+  assert.match(found, /Corrupting write by copy\(\) at main\/a\.c:2.*task &lt;u>t.*<mark> +2 +a&lt;b;<\/mark>.*Show the block/s);
   assert.doesNotMatch(found, /<[iu]>/);
 });
 
@@ -237,24 +237,25 @@ test('a block that was freed twice shows who freed it before', () => {
   const by = { calls: ['tlsf_free()', 'free() at components/esp_libc/src/heap.c:34', 'work() at main/a.c:5'], source: null, core: 0, task: 'one', earlier: [{ calls: ['release() at main/a.c:9'], core: 1, task: 'two' }] };
   const page = Crash.draw({ from: 'heap', by, damage: { kind: 'twice', at: 1, text: null, block: { address: 0x40801000, size: 16, name: null, owner: null } } }, true);
   assert.match(Crash.draw({ from: 'heap', damage: { kind: 'list', at: 0x40801000, text: null, block: null } }, true), /list of free blocks at 0x40801000.*data-writer="heap"/);
-  assert.match(page, /freed twice.*Freed before by work\(\) at main\/a\.c:5.*<li>release\(\) at main\/a\.c:9, in the task two on core 1/s);
+  assert.doesNotMatch(Crash.draw({ from: 'heap', by: { ...by, earlier: undefined }, damage: { kind: 'twice', at: 1, text: null, block: { address: 0x40801000, size: 16, name: null, owner: null } } }), /Confirmed/);
+  assert.match(page, />Likely<.*freed twice.*>Likely<\/span> Previously freed by work\(\) at main\/a\.c:5.*<li>release\(\) at main\/a\.c:9, in the task two on core 1/s);
 });
 
 test('the heap of a core dump file is a hint, and a crash in the heap says when it is missing', () => {
   const draw = (heap, text = 'Crash: assert failed: tlsf_free (block already marked as free)') => Crash.draw({ from: 'file', tool: 'esp-coredump', text, ...(heap && { heap }) });
   const block = { address: 0x40801000, size: 16, owner: 's_<b>x</b>', global: true, used: true, text: '<i>' };
   const broken = { broken: 'proved', at: 0x40801010, before: [{ ...block, owner: null, global: false, used: false, text: null }, block], next: 'other', lost: ['radio'] };
-  assert.match(draw(broken), /heap is damaged.*behind 0x40801010.*the task radio is there.*<li>a block without a known owner.*<li><mark>Look here first<\/mark> <code>s_&lt;b>x.*used up to its end.*no proof/s);
+  assert.match(draw(broken), />Confirmed<.*Heap corruption detected.*behind 0x40801010.*the task radio is there.*<li>a block without a known owner.*<li><mark>Primary suspect<\/mark> <code>s_&lt;b>x.*used up to its end.*no proof/s);
   assert.doesNotMatch(draw(broken), /<[bi]>/);
-  assert.match(draw({ ...broken, broken: 'likely' }), /may be damaged.*old pointer/s);
-  assert.match(draw({ ...broken, broken: 'stopped', lost: [] }), /is damaged.*crashed in <code>malloc.*behind 0x40801010.*Look here first/s);
-  assert.match(draw({ ...broken, broken: 'freed' }), /used after it was freed.*begins at 0x40801014.*<code>other<\/code> still points there/s);
-  assert.match(Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: { ...broken, broken: 'twice', next: null } }, true), /freed twice.*0x40801014 was freed again.*>Find who freed it before/s);
+  assert.match(draw({ ...broken, broken: 'likely' }), />Likely<.*Heap corruption detected.*old pointer/s);
+  assert.match(draw({ ...broken, broken: 'stopped', lost: [] }), />Likely<.*Heap corruption detected.*crashed in <code>malloc.*behind 0x40801010.*Primary suspect/s);
+  assert.match(draw({ ...broken, broken: 'freed' }), />Likely<.*used after it was freed.*begins at 0x40801014.*<code>other<\/code> still points there/s);
+  assert.match(Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: { ...broken, broken: 'twice', next: null } }, true), /freed twice.*0x40801014 was freed again.*>Identify previous deallocation/s);
   const live = (more) => Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: broken, ...more }, true);
   assert.doesNotMatch(draw(broken), /data-writer/, 'a saved session has no core dump file to search with');
-  assert.match(Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: broken }, 'board'), />Connect a board and find.*needs a board with the same build/s);
-  assert.match(live(), /data-writer="heap"[^>]*>Find the code.*This resets the chip/s);
-  assert.match(live({ by: { calls: ['copy() at main/a.c:2'], source: null, core: 0, task: 'one' } }), /^(?!.*data-writer).*Written by copy\(\) at main\/a\.c:2.*Look here first/s);
+  assert.match(Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: broken }, 'board'), />Connect a board and identify.*needs a board with the same build/s);
+  assert.match(live(), /data-writer="heap"[^>]*>Identify write origin.*This resets the target/s);
+  assert.match(live({ by: { calls: ['copy() at main/a.c:2'], source: null, core: 0, task: 'one' } }), /^(?!.*data-writer|.*Likely).*>Confirmed<.*hardware watchpoint captured the corrupting write.*Corrupting write by copy\(\) at main\/a\.c:2.*Primary suspect/s);
   const whole = { broken: null, at: null, before: [], next: null, lost: [] };
   assert.match(draw(whole), /freed twice/);
   assert.match(draw(whole, 'Crash: assert failed: multi_heap_free multi_heap_poisoning.c:277 (head != NULL)'), /^(?!.*freed twice).*no block in use begins/s);

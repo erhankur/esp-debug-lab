@@ -135,7 +135,7 @@ function createUart({ folder = '/dev', prepare = setSpeed } = {}) {
   async function send({ port, text }) {
     if (typeof text !== 'string' || text.length > 1000 || /[\x00-\x1f\x7f]/.test(text)) throw refuse('Send one line of at most 1000 characters.');
     const write = writers.get(port);
-    if (!write) throw refuse('Listen to this port first.');
+    if (!write) throw refuse('Open this port first.');
     await write(Buffer.from(`${text}\n`));
     return {};
   }

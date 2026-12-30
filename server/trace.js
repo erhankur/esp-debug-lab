@@ -17,7 +17,7 @@ const from = (text, start) => text.slice(Math.max(0, text.indexOf(start))).trimE
 
 const tool = (found, what, files, elf, ...more) => run(found, ['-m', 'esp_riscv_trace', what, ...files, '--elf', elf, ...more, '--quiet'], { task: 'read the trace' })
   .catch((error) => {
-    if (/No such option:? '?--json/.test(error.message)) throw refuse('The hot lines need an esp-riscv-trace whose stats command has --json. Version 0.4.0 does not have it.');
+    if (/No such option:? '?--json/.test(error.message)) throw refuse('The source hotspots need an esp-riscv-trace whose stats command has --json. Version 0.4.0 does not have it.');
     if (/No module named|No such (command|option)/.test(error.message)) throw refuse('This needs esp-riscv-trace 0.4.0 or newer in the Python environment of ESP-IDF.');
     throw error;
   });

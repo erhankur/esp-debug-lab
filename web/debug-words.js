@@ -41,6 +41,9 @@ const DebugWords = {};
     return `<div class="map" role="img" aria-label="The 32 bits, the highest first, ${bits(value, 32)}">${cells}</div>${list ? `<dl class="meaning">${list}</dl>` : ''}${zero.length ? `<p class="zeros">These are 0. ${zero.map((one) => `<code>${one.name}</code>`).join(', ')}</p>` : ''}${list && plain ? `<p class="zeros">${escape(register.rest ?? 'A 1 without a colour belongs to a field that is not explained here.')}</p>` : ''}`;
   }
 
-  Object.assign(DebugWords, { escape, hex, paint, bits, fields });
+  // How well a finding is known. The Help menu explains the three words.
+  const sure = (level) => `<span class="sure ${level}">${level[0].toUpperCase()}${level.slice(1)}</span> `;
+
+  Object.assign(DebugWords, { escape, hex, paint, bits, fields, sure });
 }
 if (typeof module !== 'undefined') module.exports = DebugWords;

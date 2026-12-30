@@ -16,7 +16,7 @@ const { kept, most } = VariableView;
 const sections = ['.dram0.data', '.dram0.bss'];
 const hex = (value) => `0x${value.toString(16)}`;
 const now = () => performance.timeOrigin + performance.now();
-const reasons = { halted: 'the chip is halted', other: 'another core is selected in OpenOCD', unsure: 'the app uses its cache at the same moment, so a value could be an old one' };
+const reasons = { halted: 'the target is halted', other: 'another core is selected in OpenOCD', unsure: 'the app uses its cache at the same moment, so a value could be an old one' };
 
 const has = (name, size) => `${name} has ${size === 1 ? '1 byte' : `${size} bytes`}.`;
 const inside = (name, size) => (size > 4 ? ` Name a part of it, such as ${name}.field or ${name}[0].` : '');
@@ -181,7 +181,7 @@ class VariableMonitor {
   async start() {
     try {
       const { state } = await this.esp.ask(() => this.read([]));
-      if (state === 'halted') throw new Error('The chip is halted. Press Resume before starting Live variables.');
+      if (state === 'halted') throw new Error('The target is halted. Press Resume before starting Live variables.');
       if (state) throw new Error(`Select the core ${this.chip.cores[0]} in OpenOCD first.`);
       const same = await this.verify();
       if (same === false) throw new Error('This ELF file is not from the app on the chip. Choose the ELF file of the build that is flashed.');

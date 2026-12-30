@@ -27,8 +27,8 @@ test('a deadlock has the names of its mutexes and the lines of the calls', () =>
     { task: 't1', mutex: 's_lock', at: 0x200, name: '<b>work</b>', file: 'main/a.h', line: 7, look: [1, 1] },
     { task: 't2', mutex: 's_static', at: 0x100, name: null, file: null, line: null, look: null }]);
   const draw = (waits, text = 'Crash: Task watchdog') => Crash.draw({ from: 'file', tool: 'x', text, waits });
-  assert.match(draw([circle]), /may be a deadlock\. The tasks t1 and t2 wait.*t1 waits for <code>s_lock<\/code>, which t2 holds.*&#60;b&#62;work.*a\.h:7.*timeout/s);
-  assert.match(draw([{ ends: false, steps: [circle.steps[0]] }]), /Deadlock\. The task t1 waits for itself.*interrupt takes a mutex/s);
+  assert.match(draw([circle]), />Likely<.*Deadlock\. The tasks t1 and t2 wait.*timeout.*t1 waits for <code>s_lock<\/code>, which t2 holds.*&#60;b&#62;work.*a\.h:7/s);
+  assert.match(draw([{ ends: false, steps: [circle.steps[0]] }]), />Confirmed<.*Deadlock\. The task t1 waits for itself.*interrupt takes a mutex/s);
   assert.doesNotMatch(draw([circle]), /cannot show tasks/);
   assert.match(draw(), /cannot show tasks that wait/);
   assert.doesNotMatch(draw(undefined, 'Crash: Load access fault'), /cannot show tasks/);

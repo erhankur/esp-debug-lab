@@ -54,7 +54,7 @@ drive(server, 'Live variables', async ({ send, run, press, size, visit, until, s
   // A halt is a gap, and an old value does not look like a new one.
   await click('[data-do=halt]');
   await free('the halt');
-  await until('/^Paused, since the chip is halted/.test(document.getElementById("live-said").textContent)', 'the monitor does not pause');
+  await until('/^Paused, since the target is halted/.test(document.getElementById("live-said").textContent)', 'the monitor does not pause');
   assert.match(await variable(1), /^s_constant0x40802000––55$/);
   await click('[data-do=resume]');
   await free('the resume');

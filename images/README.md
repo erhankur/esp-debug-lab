@@ -4,7 +4,7 @@ All of them come from the real page. The [README](../README.md) lists every feat
 
 ## Crash
 
-### Who damaged the heap
+### Heap corruption analysis
 
 ![The line that wrote past the end of a block, its calls, and the blocks before the damage](heap-damage.png)
 
@@ -12,7 +12,7 @@ All of them come from the real page. The [README](../README.md) lists every feat
 
 ![A full queue, a mutex that one task holds, and the tasks that wait](objects.png)
 
-### Stack of each task
+### Task stack usage
 
 ![How many bytes each task never used](stacks.png)
 
@@ -22,7 +22,7 @@ All of them come from the real page. The [README](../README.md) lists every feat
 
 ![The depth of a queue and the lost samples over time](variables.png)
 
-### Who changes a variable
+### Write tracking
 
 ![The line that counted the first lost sample, and its calls](changes.png)
 
@@ -36,9 +36,9 @@ All of them come from the real page. The [README](../README.md) lists every feat
 
 ![The calls that the chip recorded, one below the other](trace.png)
 
-### Hot lines
+### Source hotspots
 
-![The lines that ran the most instructions](hot-lines.png)
+![The lines that ran the most instructions](source-hotspots.png)
 
 ### Flame graph
 

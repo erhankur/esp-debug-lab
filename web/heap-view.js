@@ -86,7 +86,7 @@ const HeapView = {};
     return [
       ['Used', size(sum(used)), `in ${whole(used.length)} blocks`],
       ['Free', size(heap.free), `in ${whole(holes.length)} ${holes.length === 1 ? 'piece' : 'pieces'}`],
-      ['Largest free piece', size(largest), 'malloc can give a little less'],
+      ['Largest free block', size(largest), 'malloc can give a little less'],
       ['Least free so far', size(heap.low), 'since the start'],
     ];
   };
@@ -97,7 +97,7 @@ const HeapView = {};
     const bar = make('div', 'heap-bar');
     const part = make('span');
     const buttons = make('div', 'set zoom');
-    for (const [name, text, label] of [['in', '+', 'Zoom in'], ['out', '−', 'Zoom out'], ['all', 'All', 'Show the whole heap']]) {
+    for (const [name, text, label] of [['in', '+', 'Zoom in'], ['out', '−', 'Zoom out'], ['all', 'Fit', 'Show the whole heap']]) {
       const button = make('button', '', text, { title: label });
       button.setAttribute('aria-label', label);
       button.addEventListener('click', () => zoom.press(name));
@@ -134,7 +134,7 @@ const HeapView = {};
     zoom.view = { from: 0, to: heap.size };
     box.addEventListener('pointermove', (event) => {
       const block = blockAt(event);
-      box.title = block ? `${nameOf(block)}, ${whole(block.size)} bytes at 0x${hex(block.address)}` : 'Data of the allocator, or not known';
+      box.title = block ? `${nameOf(block)}, ${whole(block.size)} bytes at 0x${hex(block.address)}` : 'Allocator metadata or unknown';
     });
 
     // One path for all blocks of a kind, since a heap can have thousands.
@@ -206,7 +206,7 @@ const HeapView = {};
     let bytesOpen = null; // Whether the bytes are shown, once somebody chose that.
 
     const key = make('p', 'heap-key');
-    for (const [kind, text] of [['task', 'Tasks'], ['global', 'Variables'], ['nobody', 'No owner found'], ['free', 'Largest free piece'], ['hole', 'Smaller hole'], ['unknown', 'Data of the allocator, or not known']]) key.append(make('span', kind, text));
+    for (const [kind, text] of [['task', 'Tasks'], ['global', 'Variables'], ['nobody', 'No owner found'], ['free', 'Largest free block'], ['hole', 'Free block'], ['unknown', 'Allocator metadata or unknown']]) key.append(make('span', kind, text));
     key.append(make('small', '', 'A faded colour is reached through another block.'));
 
     const drawn = new Map();

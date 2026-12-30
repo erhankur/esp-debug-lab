@@ -26,7 +26,7 @@ const espCommands = {
     ['wait_halt 1000', 'Wait up to 1000 ms until the chip halts by itself'],
     ['scan_chain', 'The TAPs on the JTAG wire, with their ID codes'],
     ['esp_get_mac format', 'The chip\'s MAC address'],
-    ['esp halted_event_handler', 'Why the chip halted, if an exception was the reason'],
+    ['esp halted_event_handler', 'Why the target halted, if an exception was the reason'],
     ['esp riscv_trace info', 'What the trace encoder of the chip can do, if it has one. The application must have started while OpenOCD was connected'],
   ],
   'Debug Module': [
