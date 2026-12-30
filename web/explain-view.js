@@ -24,7 +24,7 @@ const ExplainView = {};
       : `<p>${escape(problem.means)}</p>${causes.length ? `<h4>Possible causes</h4><ol>${causes.map((one) => `<li><b>${escape(one.cause)}</b> ${escape(one.try)} <small>${links(one)}</small>${one.setting ? `<p class="${one.fits ? 'fits' : 'against'}">${escape(one.setting)}</p>` : ''}</li>`).join('')}</ol>` : ''}${part('To find out more', problem.check)}${part('Until then', problem.around)}`;
     const after = also.length ? `<small>${also.length} more ${also.length === 1 ? 'line follows' : 'lines follow'} from this.</small>` : '';
     const more = brief && !harmless ? `<small>${escape(explain.brief)}</small>` : '';
-    return `<details class="reason${harmless ? ' minor' : ''}"${open ? ' open' : ''}><summary>${escape(headline)}${harmless ? ' <small>can be ignored</small>' : ''}</summary>${line}${after} ${more}${body}</details>`;
+    return `<details class="reason${harmless ? ' minor' : ''}"${open ? ' open' : ''}><summary>${escape(headline)}${harmless ? ' <small>informational</small>' : ''}</summary>${line}${after} ${more}${body}</details>`;
   }
 
   // What no entry explains still has its place in the source.

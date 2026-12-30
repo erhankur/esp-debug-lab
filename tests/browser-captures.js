@@ -129,7 +129,7 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   // The signals of the same access. A bit, its clock and its bytes are marked together.
   const names = () => run('[...document.querySelectorAll("#signals .cells .on[data-cell]")].map((one) => one.textContent).join()');
   await click('#jtag-signals');
-  assert.match(await text('signals'), /This scan of \d+ bits sends write dmcontrol\./);
+  assert.match(await text('signals'), /\d+-bit scan\. It sends write dmcontrol\./);
   assert.equal(await run('document.querySelector("[data-scan=question]").getAttribute("aria-pressed")'), 'true');
   await run('document.getElementById("wave").focus()');
   for (let times = 0; times < 33; ++times) await press('ArrowRight');
@@ -145,7 +145,7 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   await click('#signals .back [data-cell]');
   assert.match(await text('probe'), /TDO [01]/);
   await click('[data-scan=answer]');
-  assert.match(await text('signals'), /brings back the answer to write dmcontrol/);
+  assert.match(await text('signals'), /returns the response to write dmcontrol/);
   assert.match(await chosen(), /write dmcontrol/, 'the access stays chosen');
   // Another scan is chosen in the list too, and the signals stay in view.
   await click('[data-scan="-1"]');
@@ -272,7 +272,7 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   // The second sample has only a core dump, which names a suspect and not the code.
   await open(path.join(__dirname, '..', 'web', 'samples', 'heap-crash.zip'));
   assert.equal(await text('problem'), '');
-  assert.match(await run('document.getElementById("crash-found").textContent'), /^Likely.*Primary suspect a block of upload, 16 bytes.*s_readings Queue, full, 6 of 6 items.*s_radio Mutex, held.*upload\s*holds it/s);
+  assert.match(await run('document.getElementById("crash-found").textContent'), /^Likely.*in block_link_next\(\) during free\(\)\..*Primary suspect a block of upload, 16 bytes.*s_readings Queue full, 6 of 6 items.*s_radio Mutex, held.*Held by upload/s);
 
   // The sample of the README shows every result of the Memory tab without a chip.
   await open(path.join(__dirname, '..', 'web', 'samples', 'esp32c5-session.zip'));
@@ -280,10 +280,18 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   assert.match(await text('next'), /^Command timing resume 4\.0 ms in total/);
   await click('#history>button:nth-of-type(4)');
   assert.match(await text('next'), /^Command timing step 46\.1 ms in total/, 'the summary belongs to the chosen command');
+  // On a low screen the zoom buttons take room from the list on this tab only.
+  await size(1280, 720);
+  await click('#history>button:last-of-type');
+  for (const name of ['#tab-memory', '#tab-jtag']) {
+    await click(name);
+    await until('(() => { const [list, one] = ["#history", "#history [aria-pressed=true]"].map((name) => document.querySelector(name).getBoundingClientRect()); return one.right <= list.right + 1 && one.left >= list.left - 1; })()', 'the chosen recording is out of sight');
+  }
+  await size(1440);
   await click('#tab-memory');
   assert.deepEqual(await run('[...document.querySelectorAll("[data-memory]:not([hidden])")].map((one) => one.dataset.memory)'), ['live', 'changes', 'heap']);
   await click('[data-memory=changes]');
-  assert.match(await text('changes-found'), /demo_dropped_samples changed from 0 to 1 here.*queue_task/s);
+  assert.match(await text('changes-found'), /Write to demo_dropped_samples by queue_task\(\) at \S*main\.c:\d+.*changed from 0 to 1\./s);
   await shoot('sample-changes', false);
   await click('[data-memory=heap]');
   await until('document.querySelector(".heap-strip path")', 'the heap is not drawn');
@@ -300,7 +308,7 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
     await run(`document.querySelectorAll('[data-example]')[${index}].click()`);
     await until(`document.body.dataset.busy === undefined && document.querySelector('${there}').getClientRects().length`, `example ${index + 1} did not open at ${there}`);
     assert.equal(await text('problem'), '');
-    if (index === 0) assert.match(await run('document.getElementById("crash-found").textContent.trim()'), /^Confirmed Heap corruption detected\. Corrupting write by copy_name\(\).*A block of upload, 16 bytes at 0x4085ed94, overflowed into the heap header.*Captured by/s);
+    if (index === 0) assert.match(await run('document.getElementById("crash-found").textContent.trim()'), /^Confirmed Heap corruption detected\. Corrupting write by copy_name\(\).*A block of upload, 16 bytes at 0x4085ed94, overflowed into the adjacent heap header.*Captured by/s);
     if (index === 2) assert.doesNotMatch(await run('document.getElementById("crash-found").textContent'), /Confirmed|copy_name/);
     if (index === 1) assert.match(await text('next') + await run('document.getElementById("detail").textContent'), /4\.0 ms in total.*request hart resume/s, 'the start page names another step');
     await shoot(`example-${index + 1}`, false);

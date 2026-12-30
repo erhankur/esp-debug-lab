@@ -6,7 +6,7 @@ const Scans = {};
   Scans.nameOf = (item) => (item.k === 'access' ? `${item.write ? 'write' : 'read'} ${item.register}` : item.k === 'select' ? `select ${item.name}` : item.k === 'dtmcs' ? 'read dtmcs' : item.k === 'fetch' ? 'fetch an answer' : item.title ?? (item.name ? `read ${item.name}` : `a scan of ${item.bits} bits`));
 
   // What a scan sends, without the answer that it brings back.
-  Scans.sends = (item) => (item.k === 'fetch' ? 'nothing new' : item.title || /^a scan/.test(Scans.nameOf(item)) ? `${item.bits} bits` : Scans.nameOf(item));
+  Scans.sends = (item) => (item.k === 'fetch' ? 'a DMI nop' : item.title || /^a scan/.test(Scans.nameOf(item)) ? `${item.bits} bits` : Scans.nameOf(item));
 
   // The parts of a scan in the order of its bits. The bits of other TAPs come before and after.
   Scans.parts = (item) => {

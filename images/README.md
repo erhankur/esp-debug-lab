@@ -12,7 +12,7 @@ All of them come from the real page. The [README](../README.md) lists every feat
 
 ![A full queue, a mutex that one task holds, and the tasks that wait](objects.png)
 
-### Task stack usage
+### Task stack high-water marks
 
 ![How many bytes each task never used](stacks.png)
 

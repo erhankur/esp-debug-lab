@@ -185,7 +185,7 @@ const TraceStats = {};
     const notTaken = scope === 'window' ? section.rows.reduce((all, one) => all + one.notTaken, 0) : section.branches.notTaken;
     const parts = [`${name}: ${count(section.total, 'instruction')} at ${count(scope === 'window' ? section.rows.length : section.distinct, 'PC')}`];
     if (scope === 'window') parts[0] += `, up to ${ends[section.endsAt] ?? 'where the trace stopped'}`;
-    else parts[0] += ', the whole trace';
+    else parts[0] += ', the whole captured trace';
     parts.push(taken + notTaken ? `${count(taken + notTaken, 'branch outcome')}, ${percent(taken, notTaken)} taken` : 'no branch outcomes');
     const said = [`${parts.join('. ')}.`];
     const warn = [];
@@ -212,7 +212,7 @@ const TraceStats = {};
       return place.replaceChildren(...all);
     }
     all.push(make('p', scope === 'whole'
-      ? 'Every instruction of the trace, also those that stop it. Those lost in gaps are not counted.'
+      ? 'All decoded instructions, including those of the trace stop. Instructions lost in gaps are not counted.'
       : 'Only the last instructions before the trace stopped, not a whole run. A branch counts when the trace says which way it went.', 'stats-about'));
     for (const section of sections) {
       const { said, warn } = sum(section, scope, group);

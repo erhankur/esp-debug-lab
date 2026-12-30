@@ -44,9 +44,9 @@
 <section id="examples" aria-labelledby="examples-name">
 <h2 id="examples-name">Explore real debug sessions</h2>
 <p>Recorded on an ESP32-C5. Interactive, with no hardware or installation required.</p>
-<button data-example="heap-live" data-show="#tab-crash"><b>Live heap corruption analysis</b><small>The app crashes in free(). A hardware watchpoint finds the write in copy_name()</small></button>
-<button data-example="esp32c5-session" data-show="#jtag-detail .leaf.control"><b>JTAG transaction analysis</b><small>One resume command in 4.0 ms, down to each USB transfer and JTAG bit</small></button>
-<button data-example="heap-crash" data-show="#tab-crash"><b>Offline core dump analysis</b><small>The crash in free() without a board. One heap block is the primary suspect</small></button>
+<button data-example="heap-live" data-show="#tab-crash"><b>Live heap corruption analysis</b><small>A free() crash traced back to the out-of-bounds write in copy_name()</small></button>
+<button data-example="esp32c5-session" data-show="#jtag-detail .leaf.control"><b>JTAG transaction analysis</b><small>A 4.0 ms resume command, from its USB transfers down to the JTAG bits</small></button>
+<button data-example="heap-crash" data-show="#tab-crash"><b>Offline core dump analysis</b><small>A free() crash investigated from its core dump alone, down to the suspected allocation</small></button>
 <button data-example="esp32c5-session" data-show="#tab-trace [data-trace=flame]"><b>Instruction trace profiling</b><small>A flame graph from 2.18 million hardware-traced instructions</small></button>
 <button data-example="esp32c5-session" data-show="#tab-memory [data-memory=live]"><b>FreeRTOS queue overflow</b><small>187 dropped samples, plotted from RAM while the app keeps running</small></button>
 <button data-example="esp32c5-session" data-show="#tab-cache [data-cache=spots]"><b>Cache miss analysis</b><small>A median of 2,756 cache line fills per call of busy_app(), counted in hardware</small></button>
@@ -88,13 +88,13 @@ node server/server.js</pre></li>
 
 <main id="session" hidden>
 <div class="controls" id="commands" role="toolbar" aria-label="Commands for OpenOCD">
-<div class="set" role="group" aria-label="Run the chip"><button data-do="halt">Halt</button><button data-do="step">Step instruction</button><button data-do="resume">Resume</button><button data-do="reset halt">Reset and halt</button><button data-do="reset run">Reset and run</button></div>
+<div class="set" role="group" aria-label="Run the chip"><button data-do="halt" title="Shortcut H">Halt</button><button data-do="step" title="Shortcut S">Step instruction</button><button data-do="resume" title="Shortcut R">Resume</button><button data-do="reset halt">Reset and halt</button><button data-do="reset run">Reset and run</button></div>
 <div class="level" id="level" role="group" aria-labelledby="level-name"><span id="level-name">Debug level</span><button data-level="2" aria-pressed="true">2</button><button data-level="3" aria-pressed="false">3</button><button data-level="4" aria-pressed="false">4</button></div>
 </div>
 <section class="happened" aria-live="polite"><h2 id="happened"></h2><p id="next"></p></section>
 <div class="esp">
 <section class="time" aria-labelledby="time-title">
-<div class="bar"><h2 id="time-title">Timeline</h2><div id="history" role="group" aria-label="Recordings"></div><select id="compare" aria-label="Compare with another recording"></select><div class="set zoom"><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="out" aria-label="Zoom out">−</button><button data-zoom="all">Fit</button></div></div>
+<div class="bar"><h2 id="time-title">Timeline</h2><div id="history" role="group" aria-label="Recordings"></div><select id="compare" aria-label="Compare with another recording" title="Only recordings with the same log level can be compared, because a detailed log makes OpenOCD slower"></select><div class="set zoom"><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="out" aria-label="Zoom out">−</button><button data-zoom="all">Fit</button></div></div>
 <div id="lanes" tabindex="0" role="application" aria-label="Timeline of the transfers. Left and right arrows go from one to the next, plus and minus zoom, 0 shows all"></div>
 </section>
 <section class="traffic" aria-label="What was sent and received">
@@ -155,7 +155,7 @@ node server/server.js</pre></li>
 <div class="head">
 <div class="bar views" id="memory-views"><div class="set" role="group" aria-label="Views of the memory"><button data-memory="cells" aria-pressed="true">Read / write</button><button data-memory="live" aria-pressed="false">Live variables</button><button data-memory="changes" aria-pressed="false">Write watchpoint</button><button data-memory="heap" aria-pressed="false">Heap</button></div></div>
 <div class="bar acts" id="heap-acts" hidden><button id="heap-read" title="Reads the RAM of the halted target. Nothing is written.">Read heap</button><button id="heap-damage" hidden>Analyze corruption</button><span id="heap-said" role="status"></span></div>
-<div class="bar acts" id="changes-acts" hidden><form id="changes-form"><input id="changes-name" aria-label="The variable" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="s_dev.state"><select id="changes-from" aria-label="From when"><option value="now">from current state</option><option value="reset">after a reset</option></select><input id="changes-until" aria-label="Halt at this value, optional" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="halt at value (optional)"><button class="go" title="Watches the variable with a hardware watchpoint. Each write halts the app for a moment.">Start</button></form><button id="changes-stop" class="end" title="Ends the search and lets the app run">Stop</button><span id="changes-said" role="status"></span></div>
+<div class="bar acts" id="changes-acts" hidden><form id="changes-form"><input id="changes-name" aria-label="The variable" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="s_dev.state"><select id="changes-from" aria-label="From when"><option value="now">from current state</option><option value="reset">after a reset</option></select><input id="changes-until" aria-label="Halt at this value, optional" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="halt at value (optional)"><button class="go" title="Sets a hardware watchpoint and runs the app, after a reset if you choose so. Each write halts the app for a moment.">Start</button></form><button id="changes-stop" class="end" title="Ends the search and lets the app run">Stop</button><span id="changes-said" role="status"></span></div>
 <div class="bar acts" id="live-acts" hidden><form id="live-form"><input id="live-names" aria-label="One to four variables, with spaces between them" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="s_counter s_state"><button class="go" title="Reads these variables ten times a second while the app runs. The app is not halted.">Start</button></form><button id="live-stop" class="end" title="Ends the reading and keeps what was seen">Stop</button><span id="live-said" role="status"></span></div>
 </div>
 <div id="memory-changes" hidden>

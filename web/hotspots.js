@@ -27,7 +27,7 @@ const Hotspots = {};
   Hotspots.draw = (place, list, open) => {
     const table = make('table', '', 'hot spots');
     const head = table.createTHead().insertRow();
-    const columns = [['Function'], ['Line fills', 'number', 'Line fills of the data cache in one call'], ['', ''], ['Min–Max', 'number', 'The line fills of the calls that were counted'], ['Accesses', 'number', 'Accesses to the data cache in one call'], ['Score', 'number', 'How well the time in this function goes with the misses of the samples, from 0 to 100']];
+    const columns = [['Function'], ['Median fills/call', 'number', 'Line fills of the data cache in one call. Each is a miss that brought a line from flash or PSRAM'], ['', ''], ['Range', 'number', 'The line fills of the calls that were counted'], ['Median accesses/call', 'number', 'Accesses to the data cache in one call'], ['Attribution score', 'number', 'How well the share of the instructions in this function and below goes with the line fills, times the part it can explain, from 0 to 100']];
     for (const [text, name = '', title = ''] of columns) head.append(Object.assign(make('th', text, name), { title }));
     const body = table.createTBody();
     const most = Math.max(1, ...list.map((one) => one.fills?.middle ?? 0));

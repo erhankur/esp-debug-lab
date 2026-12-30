@@ -64,7 +64,7 @@ const Crash = {};
 
   const sources = {
     file: ['the core dump file', ''],
-    chip: ['the registers and the RAM of the halted target', 'A hardware trace would say more. Start one before the crash, or let the app do it.'],
+    chip: ['the registers and the RAM of the halted target', 'Capture an instruction trace to inspect the execution before the crash.'],
     dump: ['the core dump in the UART console', ''],
     panic: ['the printed registers and the stack', 'A core dump would say more. ESP-IDF prints one if its setting for core dumps is UART.'],
   };
@@ -78,7 +78,7 @@ const Crash = {};
     return number === source.line ? `<mark>${row}</mark>` : row;
   }).join('\n')}</pre>` : '');
 
-  const ownCall = (calls) => DebugWords.escape(calls.find((one) => / at (?!components\/(heap|esp_libc|freertos)\/)/.test(one)) ?? calls[0] ?? 'code without a name');
+  const ownCall = Crash.ownCall = (calls) => DebugWords.escape(calls.find((one) => / at (?!components\/(heap|esp_libc|freertos)\/)/.test(one)) ?? calls[0] ?? 'code without a name');
   // In the heap the search checks that the write broke it, which proves the damage too. Elsewhere only the write itself is proven.
   const proves = (by) => Boolean(by && !by.of && !by.earlier);
   // The code that the search found. The title of a proven finding already names it.
@@ -96,7 +96,7 @@ const Crash = {};
     const guess = (usual) => (proves(by) ? '' : ` ${usual}`);
     const what = {
       guard: `The trailing guard of ${name}, which has ${size}, was overwritten at ${hex(at)}.${wrote}${guess('Usually something wrote past the end of this block.')}`,
-      size: proves(by) && text ? `${name[0].toUpperCase()}${name.slice(1)}, ${size}, overflowed into the heap header after it at ${hex(at)}. The text is <code>${escape(text)}</code>.` : `The heap header after ${name}, which has ${size}, was overwritten at ${hex(at)}.${wrote}${guess('Often this block was written past its end, but a wrong index or pointer of other code does the same.')}`,
+      size: proves(by) && text ? `${name[0].toUpperCase()}${name.slice(1)}, ${size}, overflowed into the adjacent heap header at ${hex(at)}. The text is <code>${escape(text)}</code>.` : `The heap header after ${name}, which has ${size}, was overwritten at ${hex(at)}.${wrote}${guess('Often this block was written past its end, but a wrong index or pointer of other code does the same.')}`,
       head: `The ${at === block?.address ? 'leading guard' : 'size that the heap keeps in front'} of ${name}, which has ${size}, was overwritten at ${hex(at)}. Something wrote before the start of this block, or far past the end of another one.`,
       link: `The free block with ${size} was changed at ${hex(at)} after it was freed. Usually something still uses an old pointer.`,
       list: `The list of free blocks at ${hex(at)} leads to a place where no free block is. Usually a link in a freed block was overwritten, and <code>malloc</code> took it over later. The search follows it back to that block.`,
@@ -115,14 +115,22 @@ const Crash = {};
   const finding = (by, title, level, why, open = '') => (proves(by)
     ? `<details class="reason" open><summary>${DebugWords.sure('confirmed')}${title}. Corrupting write by ${ownCall(by.calls)}</summary>`
     : `<details class="reason" open><summary>${DebugWords.sure(level)}${title}${open}</summary><small>${why}</small>`);
-  const elsewhere = ', so the crash may come from other code than the one that crashed.';
+  const elsewhere = '. The crash site may not be the cause.';
+  // Where in the allocator the crashed task was, and which call of the app led there.
+  const allocator = (tasks = []) => {
+    const inside = (tasks.find((one) => one.crashed)?.frames ?? []).filter(({ name, file }) => name && (/\/heap\//.test(file ?? '') || /^(tlsf|multi_heap|heap_caps)_|^(malloc|calloc|realloc|free)$/.test(name)));
+    const call = inside.find(({ name }) => /^(malloc|calloc|realloc|free)$/.test(name));
+    const code = ({ name }) => `<code>${DebugWords.escape(name)}()</code>`;
+    if (!inside.length) return 'the heap allocator';
+    return `${code(inside[0])}${call && call !== inside[0] ? ` during ${code(call)}` : ''}`;
+  };
 
   // The way to the writer. `live` is 'board' if no chip is connected yet.
   const search = (live, of, at = 0, twice = false) => `<p><button data-writer="${of}" data-at="${at}">${live === 'board' ? 'Connect a board and identify' : 'Identify'} ${twice ? 'previous deallocation' : 'write origin'}</button></p><small>${live === 'board' ? 'This needs a board with the same build. It' : 'This'} resets the target and runs the app again, and works if the app does the same again at the same address.</small>`;
 
   // What a core dump file says about the heap. It has no writer, so it names the blocks to look at first.
   // A board with the same build can find the writer.
-  const saved = ({ heap, text, by }, live) => {
+  const saved = ({ heap, text, by, tasks }, live) => {
     const { escape } = DebugWords;
     const inHeap = /^Crash:.*(tlsf|multi_heap|heap)/m.test(text);
     if (!heap) return inHeap ? '<small>The crash is in the heap, but this core dump does not have it. ESP-IDF saves it with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.</small>' : '';
@@ -132,7 +140,7 @@ const Crash = {};
     if (broken === 'twice' || broken === 'freed') {
       const twice = broken === 'twice';
       return finding(twice ? null : by, twice ? 'A block was freed twice.' : 'A block was used after it was freed', 'likely', twice ? refused : 'The crash is in the allocator, and the core dump has no block in use at that place.', twice ? '' : elsewhere) + written(by, twice)
-        + `<p>${twice ? `The block at ${hex(at + 4)} was freed again although it was free. The call stack shows the second free, not the first.` : `The app crashed in <code>malloc</code> or <code>free</code> at the free memory that begins at ${hex(at + 4)}. Usually something wrote there after it was freed.`}</p>`
+        + `<p>${twice ? `The block at ${hex(at + 4)} was freed again although it was free. The call stack shows the second free, not the first.` : `The app crashed in ${allocator(tasks)}, at the free memory that begins at ${hex(at + 4)}. Usually something wrote there after it was freed.`}</p>`
         + (next ? `<p><mark>Primary suspect</mark> <code>${escape(next)}</code> still points there.</p>` : '')
         + (live && !by ? search(live, 'heap', at, twice) : '') + '</details>';
     }
@@ -141,15 +149,15 @@ const Crash = {};
       guard: `The guard of a block was overwritten at ${hex(at)}.`,
       proved: `The blocks cannot be followed after ${hex(at)}, but the heap goes on. The memory of ${lost.length > 1 ? 'the tasks' : 'the task'} ${names} is there.`,
       stopped: heap.again ? `The app freed the block at ${hex(at + 4)}, but ESP-IDF found it free already or damaged. Either it was freed twice, or a block before it was written past its end.`
-        : `The app crashed in <code>malloc</code> or <code>free</code> at the memory after ${hex(at)}. Either a block before it was written past its end, or something wrote there after it was freed.`,
+        : `The allocator found invalid heap metadata after ${hex(at)}, in ${allocator(tasks)}. Either a block before it was written past its end, or something wrote there after it was freed.`,
       likely: `The blocks end at ${hex(at)}, but ${names} ${lost.length > 1 ? 'point' : 'points'} to a place after that.`,
     }[broken];
     const first = before.find((one) => one.used);
     const rows = before.map((one) => `<li>${one === first ? '<mark>Primary suspect</mark> ' : ''}${nameOf(one)}, ${one.size.toLocaleString('en')} bytes at ${hex(one.address)}${one.used ? `, ${broken === 'guard' ? 'its guard was overwritten' : 'used up to its end'}` : ''}${one.text ? `. It has the text <code>${escape(one.text)}</code>` : ''}</li>`).join('');
     const known = { guard: ['confirmed', 'The guard or the size beside it has a wrong value in the core dump.'], proved: ['confirmed', 'A task lies after the last block that ESP-IDF could follow.'],
       stopped: ['likely', 'The crash is in the allocator, and the core dump has no block in use at that place.'], likely: ['likely', 'It can also be an old pointer to a block that was freed.'] }[broken];
-    return `${finding(by, 'Heap corruption detected', ...known, elsewhere)}${written(by, Boolean(by?.earlier))}<p>${why}</p><h4>Preceding heap blocks, the nearest first</h4><ol>${rows}</ol>`
-      + (by ? '' : `<small>Usually one of them was written past its end. This is a hint and no proof, because a core dump does not say who wrote.${next ? ` The block after that place belongs to ${escape(next)}. Something may also have written before its start.` : ''}</small>`)
+    return `${finding(by, 'Heap corruption detected', ...known, elsewhere)}${written(by, Boolean(by?.earlier))}<p>${why}</p><h4>Preceding allocations, nearest first</h4><ol>${rows}</ol>`
+      + (by ? '' : `<small>Usually one of them was written past its end. A core dump cannot identify the write itself.${next ? ` The block after that place belongs to ${escape(next)}. Something may also have written before its start.` : ''}</small>`)
       + (live && !by ? search(live, 'heap') : '')
       + '</details>';
   };
@@ -162,7 +170,7 @@ const Crash = {};
     return `${finding(by, `The TCB of the task ${escape(task)} is damaged`, 'likely', 'Its values cannot be right for a task that is still there.', elsewhere)}${written(by)}<p>${outside ? `Its saved stack pointer is ${hex(top)}, but its stack is from ${hex(stack)} to ${hex(end)}.` : 'Its links in the lists of FreeRTOS do not lead back to it.'}</p>`
       + (text ? `<p>The TCB begins at ${hex(at)}. The text <code>${escape(text)}</code> lies over it${ahead ? ` and begins ${ahead} ${ahead === 1 ? 'byte' : 'bytes'} before it` : ''}.</p>` : '')
       + (before ? `<p><mark>Primary suspect</mark> <code>${escape(before.name)}</code> ${before.inside ? 'has this TCB in it' : 'lies just before the TCB'}.</p>` : '')
-      + (by ? '' : `<small>This is a hint and no proof, because the write was not recorded.</small>${live ? search(live, 'task', at) : ''}`) + '</details>';
+      + (by ? '' : `<small>The evidence is inconclusive, because the write was not recorded.</small>${live ? search(live, 'task', at) : ''}`) + '</details>';
   };
 
   // A function that returned to a wrong address, since its return address on the stack was overwritten.
@@ -179,10 +187,10 @@ const Crash = {};
     const again = [...counts].filter(([, count]) => count >= 10);
     if (!all.length && !again.length) return '';
     const whole = (value) => value.toLocaleString('en');
-    const rows = all.map(({ task, size, left }) => `<tr${left < few ? ' class="low"' : ''}><td>${escape(task)}</td><td>${whole(left)} of ${whole(size)} bytes left</td><td><span class="bar-of" style="width:${(100 * (size - left) / size).toFixed(1)}%"></span></td></tr>`).join('');
-    return `<details class="reason${low.length || again.length ? '' : ' minor'}"${low.length || again.length ? ' open' : ''}><summary>${low.length ? `${DebugWords.sure('likely')}The stack of ${low.join(', ')} is almost or completely full.` : 'Task stack usage'}</summary>`
+    const rows = all.map(({ task, size, left }) => `<tr${left < few ? ' class="low"' : ''}><td>${escape(task)}</td><td>minimum free ${whole(left)} of ${whole(size)} bytes</td><td><span class="bar-of" style="width:${(100 * (size - left) / size).toFixed(1)}%"></span></td></tr>`).join('');
+    return `<details class="reason${low.length || again.length ? '' : ' minor'}"${low.length || again.length ? ' open' : ''}><summary>${low.length ? `${DebugWords.sure('likely')}The stack of ${low.join(', ')} is almost or completely full.` : 'Task stack high-water marks'}</summary>`
       + again.map(([name, count]) => `<p><code>${escape(name)}()</code> is ${count} times in the calls of ${escape(crashed.name)}, so it calls itself.</p>`).join('')
-      + (rows ? `<table class="stacks">${rows}</table><small>What is left was never used. A large variable that was never written counts as left too, so a task can have less than this.</small>` : '') + '</details>';
+      + (rows ? `<table class="stacks">${rows}</table><small>Counted from the fill pattern that FreeRTOS leaves in a new stack, so it is not what is free now. A large variable that was never written counts as free too, so a task can have less.</small>` : '') + '</details>';
   };
 
   // The queues, semaphores, mutexes and event groups of FreeRTOS. Those that a task waits for or holds come
@@ -199,33 +207,33 @@ const Crash = {};
     const bitsOf = (value) => Array.from({ length: 24 }, (_, bit) => bit).filter((bit) => value >>> bit & 1);
     const listed = (value) => bitsOf(value).join(', ') || 'none';
     const views = {
-      queue: (one) => ({ what: `Queue, ${one.count === one.length ? 'full, ' : ''}${one.count} of ${many(one.length, 'item')}`, picture: cells(one.count, one.length, one.count === one.length ? ' full' : ''), sends: 'for a free place', takes: 'for an item' }),
-      semaphore: (one) => ({ what: `Semaphore, ${one.length > 1 ? `count ${one.count}${one.length < 0x7fffffff ? ` of ${one.length}` : ''}` : one.count ? 'given' : 'not given'}`, picture: cells(one.count, one.length), takes: 'for it' }),
-      mutex: (one) => ({ what: `${one.recursive ? 'Recursive mutex' : 'Mutex'}, ${one.holder ? `held${one.recursive && one.times > 1 ? ` ${one.times} times` : ''}` : 'free'}`, picture: cells(one.holder ? 1 : 0, 1, stuck.has(one.at) ? ' full' : ''), takes: 'for it' }),
+      queue: (one) => ({ what: `Queue${one.count === one.length ? ' full' : ''}, ${one.count} of ${many(one.length, 'item')}`, picture: cells(one.count, one.length, one.count === one.length ? ' full' : ''), sends: 'blocked on send', takes: 'blocked on receive' }),
+      semaphore: (one) => ({ what: `Semaphore, ${one.length > 1 ? `count ${one.count}${one.length < 0x7fffffff ? ` of ${one.length}` : ''}` : one.count ? 'given' : 'not given'}`, picture: cells(one.count, one.length), takes: 'blocked on take' }),
+      mutex: (one) => ({ what: `${one.recursive ? 'Recursive mutex' : 'Mutex'}, ${one.holder ? `held${one.recursive && one.times > 1 ? ` ${one.times} times` : ''}` : 'free'}`, picture: cells(one.holder ? 1 : 0, 1, stuck.has(one.at) ? ' full' : ''), takes: 'blocked on take' }),
       events: (one) => ({ what: `Event group, bits set ${listed(one.bits)}`, picture: `<span class="slots numbered" aria-hidden="true">${Array.from({ length: 24 }, (_, index) => 23 - index).map((bit) => `<i class="${one.bits >>> bit & 1 ? 'on' : ''}${one.receivers.some(({ bits }) => bits >>> bit & 1) ? ' wanted' : ''}">${bit}</i>`).join('')}</span>` }),
       spinlock: (one) => ({ what: `Spinlock, held by core ${one.core}`, picture: '' }),
     };
     const draw = (one) => {
       const { what, picture, sends, takes } = views[one.kind](one);
-      const wants = ({ bits, all: every }) => `for ${bitsOf(bits).length === 1 ? 'bit' : every ? 'all of the bits' : 'one of the bits'} ${listed(bits)}`;
+      const wants = ({ bits, all: every }) => `waits for ${bitsOf(bits).length === 1 ? 'bit' : every ? 'all of the bits' : 'one of the bits'} ${listed(bits)}`;
       const lacks = ({ bits, all: every }) => (every && bits & one.bits ? `. Still missing ${listed(bits & ~one.bits)}` : '');
       const says = [
-        ...(one.holder ? [`${task(one.holder)} holds it${one.holder.name ? `, and is${place(one.holder)}` : ''}`] : []),
-        ...one.senders.map((each) => `${task(each)} waits ${sends}${place(each)}`),
-        ...one.receivers.map((each) => `${task(each)} waits ${takes ?? wants(each)}${place(each)}${lacks(each)}`)];
-      const items = one.items?.length ? `<details><summary>${one.items.length < one.count ? `The first ${one.items.length} of ${one.count} items` : 'Items'}, the oldest first</summary><ol>${one.items.map((hexed) => {
+        ...(one.holder ? [`Held by ${task(one.holder)}${one.holder.name ? `, now${place(one.holder)}` : ''}`] : []),
+        ...one.senders.map((each) => `${task(each)} ${sends}${place(each)}`),
+        ...one.receivers.map((each) => `${task(each)} ${takes ?? wants(each)}${place(each)}${lacks(each)}`)];
+      const items = one.items?.length ? `<details><summary>${one.items.length < one.count ? `The first ${one.items.length} of ${one.count} items` : 'Queue contents'}, oldest first</summary><ol>${one.items.map((hexed) => {
         const bytes = hexed.match(/../g);
         const text = bytes.map((byte) => parseInt(byte, 16)).map((byte) => (byte >= 32 && byte < 127 ? String.fromCharCode(byte) : '.')).join('');
         return `<li><code>${bytes.join(' ')}${bytes.length < one.size ? ' …' : ''}</code> <code class="text">${escape(text)}</code></li>`;
       }).join('')}</ol></details>` : '';
-      return `<li${stuck.has(one.at) ? ' class="stuck"' : ''}><p><b>${named(one)}</b> ${what}${one.kind === 'queue' ? ` of ${many(one.size, 'byte')}` : ''}</p>${picture}${says.map((line) => `<p>${line}</p>`).join('')}${items}</li>`;
+      return `<li${stuck.has(one.at) ? ' class="stuck"' : ''}><p><b>${named(one)}</b> ${what}${one.kind === 'queue' ? `, ${many(one.size, 'byte')} each` : ''}</p>${picture}${says.map((line) => `<p>${line}</p>`).join('')}${items}</li>`;
     };
     const waited = (one) => stuck.has(one.at) || one.senders.length + one.receivers.length > 0;
     const busy = (one) => waited(one) || one.holder || one.kind === 'spinlock' || (one.kind === 'queue' && one.count > 0);
     const rank = (one) => (stuck.has(one.at) ? 0 : waited(one) ? 1 : busy(one) ? 2 : one.name ? 3 : 4);
     const sorted = all.toSorted((one, other) => rank(one) - rank(other));
     const quiet = sorted.filter((one) => !busy(one));
-    return `<details class="reason minor"><summary>FreeRTOS objects</summary><ul class="objects">${sorted.filter(busy).map(draw).join('')}</ul>${quiet.length ? `<details><summary>${quiet.length} idle ${quiet.length === 1 ? 'object' : 'objects'}</summary><ul class="objects">${quiet.map(draw).join('')}</ul></details>` : ''}</details>`;
+    return `<details class="reason minor"><summary>FreeRTOS objects</summary><ul class="objects">${sorted.filter(busy).map(draw).join('')}</ul>${quiet.length ? `<details><summary>${quiet.length} inactive ${quiet.length === 1 ? 'object' : 'objects'}</summary><ul class="objects">${quiet.map(draw).join('')}</ul></details>` : ''}</details>`;
   };
 
   // Tasks that wait for each other, each with the mutex that the next one holds.
@@ -310,7 +318,7 @@ const Crash = {};
       part('.note').textContent = call?.note ?? '';
       part('.listing').innerHTML = code && isKnown(call.at) ? DebugHart.code(code, call.at) : `<p>${isKnown(call?.code) ? 'This code is not shown, because the function is too long or the tasks have too many of them.' : call ? `The ELF file has no code at ${hex(call.pc)}. It can be in the ROM of the chip, or the app jumped to a wrong address.` : 'The calls of this task are not known.'}</p>`;
       DebugHart.centre(part('.listing'));
-      part('.registers').innerHTML = task.registers.length ? DebugHart.registers(task.registers, () => ({ title: 'When the task stopped' })) : '<p>The core dump does not have them.</p>';
+      part('.registers').innerHTML = task.registers.length ? DebugHart.registers(task.registers, () => ({ title: 'Register state at capture' })) : '<p>The core dump does not have them.</p>';
       for (const one of part('.registers').querySelectorAll('button')) one.disabled = true;
     }
     part('select').addEventListener('change', ({ target }) => {

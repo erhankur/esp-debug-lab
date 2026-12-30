@@ -12,7 +12,7 @@
   const about = new Map(Object.values(espCommands).flat());
   const reasons = {
     watchdogs: 'OpenOCD\'s script for this chip writes these registers after every halt. A step ends with a halt, so it does this again and again.',
-    control: 'The debugger asks the debug module to halt or run the hart, and reads dmstatus to see whether it obeyed. While it connects, it also checks the debug module and the features of the hart.',
+    control: 'OpenOCD requests a state change of the hart and verifies it through dmstatus. While it connects, it also examines the debug module and the features of the hart.',
     registers: 'OpenOCD reads or writes a register of the halted hart with an abstract command.',
     triggers: 'OpenOCD looks at the hardware breakpoints, or sets them.',
     memory: 'OpenOCD reaches memory through a small program that the halted hart runs, or through the system bus.',
@@ -61,8 +61,11 @@
   }
 
   function report(error) {
+    // On the start page it stands under the button that failed, and with a log at the end of the page.
+    ($('start').hidden || error?.log ? $('start') : $('find-note')).after($('problem'));
     $('problem').textContent = error?.message ?? '';
     $('problem').hidden = !error;
+    if (error && !$('start').hidden) $('problem').scrollIntoView({ block: 'nearest' });
     // Without a session there is no console that could show why OpenOCD ended.
     ExplainView.clear($('reasons'));
     if (error?.log && $('session').hidden) ExplainView.fill($('reasons'), error.log).then(() => $('problem').scrollIntoView());
@@ -77,7 +80,7 @@
     $('find').disabled = $('keep-now').disabled = busy;
     // A restart would lose the trace that runs. The end of the session reads it.
     $('again').disabled = busy || tracing;
-    $('again').title = tracing ? 'Stop the hardware trace first' : '';
+    $('again').title = tracing ? 'Stop the hardware trace first' : session ? 'Connects again and clears the consoles' : '';
     $('crash-now').disabled = $('uart-crash').disabled = busy || !session;
     $('again').textContent = session ? 'Restart session' : 'Start session';
     if (last) $('close').textContent = session ? (state?.name === 'halted' ? 'End and resume' : 'End session') : 'Main menu';
@@ -318,11 +321,19 @@
   // A session shows what the chip did, and an opened file stands for itself.
   const visible = () => done.filter((one) => (one.kind === 'capture') === (document.body.dataset.file === 'recording'));
 
+  // The chosen recording stays in sight, also when the tab leaves less room for the list.
+  function showPressed() {
+    const pressed = $('history').querySelector('[aria-pressed=true]');
+    if (!pressed) return;
+    const [list, one] = [$('history'), pressed].map((each) => each.getBoundingClientRect());
+    if (one.right > list.right) $('history').scrollLeft += one.right - list.right;
+    else if (one.left < list.left) $('history').scrollLeft -= list.left - one.left;
+  }
+  new ResizeObserver(showPressed).observe($('history'));
   function drawHistory() {
     const every = visible();
     $('history').innerHTML = every.map((one, index) => `<button data-show="${done.indexOf(one)}" aria-pressed="${one === shown}">${index + 1}. ${escape(one.command)} <small>${span(one.time)}${one.kind === 'details' ? ', debug log' : ''}</small></button>`).join('');
-    const pressed = $('history').querySelector('[aria-pressed=true]');
-    if (pressed) $('history').scrollLeft = pressed.offsetLeft + pressed.offsetWidth - $('history').clientWidth;
+    showPressed();
     // Recordings with OpenOCD's log are slower, and those from a file have other times. So
     // only recordings of one kind are compared.
     // Beside a saved session, those of the page can be chosen too.
@@ -504,16 +515,17 @@
       }).join('');
     };
     const line = (name, of) => `<span>${name}</span><b>${of(sum)}</b><span>${other ? of(other) : ''}</span>`;
-    const clocks = sum.least === null || sum.clocks === 0 ? '' : `<p class="note">The JTAG clocks need at least ${span(sum.least)} at ${shown.speed / 1000} MHz, ${percent(sum.least / sum.time)} of the time. ${sum.least / sum.time < 0.2 ? 'A faster clock can save no more than that.' : 'A faster clock could help.'}</p>`;
+    const whole = shown.kind === 'capture' ? 'recording duration' : 'command duration';
+    const clocks = sum.least === null || sum.clocks === 0 ? '' : `<p class="note">Theoretical JTAG clocking time ${span(sum.least)} at ${shown.speed / 1000} MHz, ${percent(sum.least / sum.time)} of the ${whole}.</p>`;
     const versions = other && shown.kind !== 'capture' && shown.from !== second.from ? `<p class="note">The first ran on OpenOCD ${escape(shown.from)}, the second on ${escape(second.from)}.</p>` : '';
     $('cost').innerHTML = `${shown.kind === 'details' ? '<p class="slow">OpenOCD wrote its detailed log here, which makes everything much slower. Judge speed by a recording without it.</p>' : ''}
 <p class="verdict">${escape(verdict(shown))}</p>${other ? `<p class="note">Full bars are ${escape(titleOf(shown))}. Empty bars are ${escape(titleOf(second))}.</p>` : ''}${versions}
 ${rows('causes', EspTime.causes)}
 <h3>${shown.kind === 'capture' ? 'The same time, by the USB calls' : 'Host processing and response latency'}</h3>${rows('kinds', EspTime.kinds)}
-<h3>USB transfer statistics</h3><div class="numbers">${line('Round trips', (one) => one.trips.toLocaleString('en-US'))}${line('Bytes to the adapter', (one) => one.sent.toLocaleString('en-US'))}${line('Bytes from the adapter', (one) => one.received.toLocaleString('en-US'))}${line('JTAG clocks', (one) => one.clocks.toLocaleString('en-US'))}${line('Time per round trip', (one) => (one.trips ? span(one.time / one.trips) : 'none'))}</div>
+<h3>USB transfer statistics</h3><div class="numbers">${line('Round trips', (one) => one.trips.toLocaleString('en-US'))}${line('Bytes to the adapter', (one) => one.sent.toLocaleString('en-US'))}${line('Bytes from the adapter', (one) => one.received.toLocaleString('en-US'))}${line('JTAG clocks', (one) => one.clocks.toLocaleString('en-US'))}${line(`${whole[0].toUpperCase()}${whole.slice(1)} per round trip`, (one) => (one.trips ? span(one.time / one.trips) : 'none'))}</div>
 ${clocks}
 ${sum.lost ? `<p class="slow">${count(sum.lost, 'transfer')} could not be decoded and ${sum.lost === 1 ? 'is' : 'are'} shown as bytes only. ${shown.kind === 'capture' ? 'A reset of the TAPs in the recording gives ESP Debug Lab its place back.' : 'Reset and halt gives ESP Debug Lab its place back.'}</p>` : ''}
-<p class="note">${shown.kind === 'capture' ? 'These are times of the computer that ran OpenOCD, before and after each call into its USB library. They are not times on the cable or in the chip. The time between two calls counts for the later one. The file does not say which addresses are watchdogs, so writes to them are part of Memory.' : 'These are times of this computer. A transfer is noted when it has ended, so preparing and sending cannot be told apart.'}${shown.polls?.looks ? ` Before this command OpenOCD looked at the chip ${count(shown.polls.looks, 'time')} on its own, in ${count(shown.polls.trips, 'round trip')}. That is not counted here.` : ''}</p>`;
+<p class="note">${shown.kind === 'capture' ? 'Timing was measured on the capture host, before and after each call of OpenOCD into its USB library. They are not times on the cable or in the chip. The time between two calls counts for the later one. The file does not say which addresses are watchdogs, so writes to them are part of Memory.' : 'Timing was measured on the capture host. A transfer is noted when it has ended, so preparing and sending cannot be told apart.'}${shown.polls?.looks ? ` Before this command OpenOCD looked at the chip ${count(shown.polls.looks, 'time')} on its own, in ${count(shown.polls.trips, 'round trip')}. That is not counted here.` : ''}</p>`;
   }
 
   // Two recordings side by side
@@ -532,7 +544,7 @@ ${sum.lost ? `<p class="slow">${count(sum.lost, 'transfer')} could not be decode
     const cell = (recording, number, left, why) => {
       if (number === null) return '<span class="none">not done</span>';
       const group = recording.groups[number];
-      const text = `${verb(group.text)} <small>${resultOf(recording, group)}</small>${why === 'size' ? ` <b>${count(group.size, 'byte')}</b>` : ''}`;
+      const text = `${escape(group.text)} <small>${resultOf(recording, group)}</small>${why === 'size' ? ` <b>${count(group.size, 'byte')}</b>` : ''}`;
       return left ? `<button data-step="${number}">${text}</button>` : `<span>${text}</span>`;
     };
     const line = ({ a, b, reason: why }, at) => `<div class="pair ${why ?? 'same'}${at === first ? ' first' : ''}">${cell(shown, a, true, why)}${cell(second, b, false, why)}</div>`;
@@ -548,7 +560,7 @@ ${sum.lost ? `<p class="slow">${count(sum.lost, 'transfer')} could not be decode
       }
     }
     const [mine, its] = [shown, second].map((one) => escape(titleOf(one)));
-    $('beside').innerHTML = `<p class="verdict">${all.length === 0 ? 'Neither of them sent anything.' : first === null ? 'Both did the same steps and got the same answers.' : `${whys[all[first].reason] ?? `Only the run on the ${all[first].a === null ? 'right' : 'left'} did this step.`} <button id="to-first">Show the first difference</button>`}</p>
+    $('beside').innerHTML = `<p class="verdict">${all.length === 0 ? 'Neither of them sent anything.' : first === null ? `The compared steps match. Duration ${span(shown.time)} on the left, ${span(second.time)} on the right${shown.time > 0 ? ` (${second.time < shown.time ? '−' : '+'}${percent(Math.abs(second.time / shown.time - 1))})` : ''}.` : `${whys[all[first].reason] ?? `Only the run on the ${all[first].a === null ? 'right' : 'left'} did this step.`} <button id="to-first">Show the first difference</button>`}</p>
 ${cut ? '<p class="slow">These recordings are very long and differ early, so only their beginning is compared.</p>' : ''}<div class="pair heads"><b>${mine}</b><b>${its}</b></div>${text}
 <p class="note">Steps are matched by what they do and by their order, not by time. A step in grey only has another value, or asks the same thing again.</p>`;
   }
@@ -594,12 +606,6 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
     }
     return '<i class="ok">done</i>';
   }
-
-  const verb = (text) => {
-    const [, first, rest] = /^(read|write)\b(.*)$/s.exec(text) ?? [null, null, text];
-    const [, middle, name, after] = /^( register )(\S+)(.*)$/s.exec(rest) ?? [null, '', '', rest];
-    return `${first ? `<i class="verb ${first}">${first}</i>` : ''}${middle ? `<small>${middle}</small><b class="name-of ${Colours.kindOf(name)}">${escape(name)}</b>` : ''}${paint(after)}`;
-  };
 
   // A step opens into its accesses, and these into their transfers. A recording can
   // have hundreds of thousands of rows, so only those in sight exist in the page.
@@ -676,7 +682,7 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
     const line = (type, depth, time, sides, open = null, near = false, plain = '') => `<div id="row-${at}" class="leaf ${type}${on ? ' chosen' : ''}${near ? ' near' : ''}" role="treeitem" aria-level="${depth}" aria-selected="${on}"${open === null ? '' : ` aria-expanded="${open}"`} data-row="${at}"${plain ? ` title="${escape(plain)}"` : ''}><span class="when">${time}</span>${sides.map((one, side) => `<span>${side === 0 ? `<b class="fold">${open === null ? '' : open ? '▾' : '▸'}</b>` : ''}${one}</span>`).join('')}</div>`;
     if (kind === kinds.group) {
       const group = groups[ref];
-      return line(`step ${group.cause}`, 1, clock(began(group.from)), [`${verb(group.text)}${group.count > 1 ? ` <small>and ${group.count - 1} more</small>` : ''}`, resultOf(shown, group)], isOpen(kind, ref), false, group.text);
+      return line(`step ${group.cause}`, 1, clock(began(group.from)), [`${escape(group.text)}${group.count > 1 ? ` <small>and ${group.count - 1} more</small>` : ''}`, resultOf(shown, group)], isOpen(kind, ref), false, group.text);
     }
     if (kind === kinds.item) {
       const part = tree.bundles[tree.bundleOf[ref]];
@@ -733,7 +739,7 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
       return [`<i class="verb ${item.write ? 'write' : 'read'}">${item.write ? 'write' : 'read'}</i> <b class="name-of">${escape(item.register)}</b>${item.write ? `<span class="given"> =${instruction(item)} ${word(item.data)}</span>${shown.failures.marks.get(index)?.clears ? ' <small>clear the error</small>' : ''}` : ''}`,
         refused ?? (!item.answer ? 'not fetched' : item.write ? item.answer.op === null ? 'not sampled' : '<i class="ok">accepted</i>' : `<span class="given">${word(item.answer.data)}</span>${errorWords(shown, index)}`)];
     }
-    if (item.k === 'select') return [`<i class="verb">select</i> <b class="name-of">${escape(item.name)}</b>`, '<small>no answer needed</small>'];
+    if (item.k === 'select') return [`<i class="verb">select</i> <b class="name-of">${escape(item.name)}</b>`, '<small>no response expected</small>'];
     if (item.k === 'dtmcs') return ['<i class="verb read">read</i> <b class="name-of">dtmcs</b>', word(item.answer)];
     if (item.k === 'fetch') return ['DMI nop, fetch the response', word(item.answer?.data)];
     return [`${item.bits} bits${item.ir ? ' of instruction' : ''}`, item.got ? `${item.bits} bits` : 'not sampled'];
@@ -891,7 +897,7 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
     const time = mine.reduce((sum, one) => sum + one.to - one.from, 0);
     const { why, proof, label } = shown.failures.steps.get(number) ?? {};
     const seen = proof === undefined ? '' : ` Seen in <button class="to-step" data-item="${proof}">${escape(shown.items[proof].register)} = ${hex(shown.items[proof].answer.data)}</button>, ${label}.`;
-    return `<h3>${paint(group.text)}</h3><p class="fact">${resultOf(shown, group)}</p>
+    return `<h3>${escape(group.text)}</h3><p class="fact">${resultOf(shown, group)}</p>
 ${why ? `<p>${escape(why)}${seen}</p>` : ''}<p>${EspTime.causes[group.cause]}. ${reasons[group.kind] ?? reasons[group.cause]}</p>
 <p>It took <b>${span(time)}</b> with ${count(rounds(mine), 'round trip')}, which is ${percent(time / shown.time)} of the ${shown.file ? 'recording' : 'command'}.</p>
 ${ProgramBuffer.runs(group.items.map((index) => shown.items[index])).map((run) => `<h4>Program buffer${run.count > 1 ? `, ${count(run.count, 'time')}` : ''}</h4>${ProgramBuffer.table(run.program)}<p${run.error ? ' class="failed"' : ''}>${run.outcome}</p>`).join('')}
@@ -1043,7 +1049,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       sides: own?.k === 'access' ? [{ name: 'question', text: 'Request', pressed: !signal.answer }, { name: 'answer', text: 'Response', pressed: signal.answer, missing: own.carrier === undefined && 'The answer was not fetched in this recording' }] : [],
       before: signal.index > 0,
       after: signal.index < items.length - 1,
-      sentence: `This scan of ${count(item.bits, 'bit')} sends <b>${escape(Scans.sends(item))}</b>${before ? `, and brings back the answer to <b>${escape(nameOf(before))}</b>` : ''}.`,
+      sentence: `${item.bits}-bit scan. It sends <b>${escape(Scans.sends(item))}</b>${before ? ` and returns the response to <b>${escape(nameOf(before))}</b>` : ''}.`,
       clocks: clocks.map((one) => ({ ...one, state: Jtag.names[one.state] ?? null })),
       bands: Scans.bands(item, signal.places),
       carriers: `<h4>USB OUT bytes of these clocks</h4>${list('out', (one, found) => add(found, one.out, one.digit >> 1))}
@@ -1314,7 +1320,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     const { time, gaps, where } = VariableView.draw($('live-found'), watched, { kind: kindOf(), aim: spot });
     sayLive(problem || (!on ? `${count(samples.length, 'sample')} in ${(time / 1000).toFixed(1)} s${gaps ? `, with ${count(gaps, 'gap')}` : ''}.` : paused ? `Paused, since ${paused}.` : 'Watching.'), Boolean(problem));
     $('live-when').textContent = where ? `${where}.` : '';
-    $('live-about').textContent = `${cut ? 'Only the last five minutes are kept. ' : ''}Read about ten times a second without halting the app. A shorter change can be missed, and the variables are read one after the other.`;
+    $('live-about').textContent = `${cut ? 'Only the last five minutes are kept. ' : ''}Sampled at about 10 Hz without halting the target. Changes shorter than the sampling interval can be missed, and the variables are sampled one after the other.`;
     return undefined;
   }
   $('live-as').addEventListener('change', drawLive);
@@ -1515,7 +1521,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     if (spots?.list.length) Hotspots.draw($('spots-found'), spots.list, aside ? null : openSpot);
     else $('spots-found').textContent = '';
     $('spots-about').innerHTML = !spots ? 'No hotspot scan yet. Press Find hotspots while the app runs.'
-      : `${DebugWords.sure('confirmed')}Line fills and accesses are hardware counts, as the median of up to 10 calls. They include callees, interrupts and task switches during the call. A line fill is a miss, for which a line came from flash or PSRAM. A function with few line fills per call can still cost much if it is called often.<br>${DebugWords.sure('estimated')}The score says how well the time in a function goes with the misses, from 0 to 100. ${escape(spots.about)}`;
+      : `${DebugWords.sure('confirmed')}Hardware counts, as the median of up to 10 calls. They include callees, interrupts and other tasks that ran during the call.<br>${DebugWords.sure('estimated')}The attribution score, from 0 to 100, is the correlation between a function’s instruction share and the line fills, adjusted for how many of them it can explain. ${escape(spots.about)}`;
   }
   const openSpot = ({ name, address }) => during(async () => {
     const { where } = await ask('source', { id: session?.id, address });
@@ -1557,7 +1563,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       if (!answer.count) return saySpots(trouble.trim() || (state.running ? 'No sample could be counted, since the app clears the counters itself.' : 'The target did not run on until the end of the first sample.'), true);
       saySpots(`Reading ${count(answer.count, 'sample')}. This can take half a minute.`);
       const { list, fills, count: samples } = await ask('suspects', { id: session.id });
-      drawSpots({ about: `The suspects come from ${count(samples, 'sample')}.`, list: list.map((one) => ({ ...one, why: 'waiting' })) });
+      drawSpots({ about: `It is based on ${count(samples, 'sample')}.`, list: list.map((one) => ({ ...one, why: 'waiting' })) });
       if (!list.length) return saySpots(fills ? `The samples had ${count(fills, 'line fill')}, but no function stands out.${ended()}` : `The data cache had no misses in ${count(samples, 'sample')}.${ended()}`, Boolean(ended()));
       let done = 0;
       for (const { name, address } of list) {
@@ -1651,7 +1657,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     const stats = view === 'stats';
     const content = text ? traced?.[view] : profiled?.[view];
     $('trace-save').hidden = text || stats || !profiled;
-    $('trace-about').innerHTML = text || stats ? escape(traced?.about ?? '') : profiled ? DebugWords.sure('estimated') + escape(profiled.about) : '';
+    $('trace-about').innerHTML = text || stats ? escape(`${view === 'code' && traced?.about ? 'The last instructions of the captured trace. ' : ''}${traced?.about ?? ''}`) : profiled ? DebugWords.sure('estimated') + escape(profiled.about) : '';
     for (const button of document.querySelectorAll('[data-trace]')) button.setAttribute('aria-pressed', button.dataset.trace === view);
     $('trace-stats').hidden = !stats;
     $('trace-profiled').hidden = text || stats || !content;
@@ -1735,7 +1741,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     terminal.tell('esp riscv_trace start loop, esp riscv_trace stop', `ESP Debug Lab took ${count(samples, 'sample')} for a profile.`);
     sayTrace(`Reading ${count(samples, 'sample')}. This can take some seconds.`);
     const { flame, hot, problem } = await ask('profile', { id: session.id });
-    profiled = { flame, hot, problem, about: `Instructions, not time. From ${count(samples, 'sample')}.` };
+    profiled = { flame, hot, problem, about: `Sampled profile, ${count(samples, 'sample')}. Shares are of instructions, not of time.` };
     view = hot ? 'hot' : 'flame';
     drawTrace();
     return sayTrace(trouble ?? (state.running ? 'Done.' : `Done. The app halted, so there ${samples === 1 ? 'is' : 'are'} only ${count(samples, 'sample')}.`), Boolean(trouble));
@@ -1788,6 +1794,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       button.tabIndex = on ? 0 : -1;
       $(button.dataset.tab).hidden = !on;
     }
+    document.body.dataset.openTab = jtag ? 'jtag' : name;
     // The code of a crash could not be scrolled while its tab was hidden.
     const listing = document.querySelector('#crash-tasks .listing');
     if (name === 'crash' && listing?.scrollTop === 0) DebugHart.centre(listing);
@@ -1834,7 +1841,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     const reason = danger(command);
     if (reason && asked !== command) {
       asked = command;
-      report(new Error(`${reason} Send it once more to do it.`));
+      report(new Error(`${reason} Send the same command again to confirm.`));
       return null;
     }
     return operate(command);
@@ -1847,7 +1854,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     const { refuse, ask: doubt } = EspMap.check(session.target, action, address, bytes);
     const key = `${action} ${address} ${bytes}`;
     if (refuse || (doubt && !meant.has(key))) {
-      report(new Error(refuse ?? `${doubt} Do the same once more if you mean it.`));
+      report(new Error(refuse ?? `${doubt} Do the same again to confirm.`));
       meant.add(key);
       return false;
     }
@@ -2202,6 +2209,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     document.body.toggleAttribute('data-bare', bare);
     $('tab-jtag').hidden = bare;
     $('start').hidden = true;
+    $('start').after($('problem'));
     $('session').hidden = log;
     $('logbook').hidden = !log;
     if (file) uart.stop();
@@ -2216,6 +2224,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       $('close').textContent = `Close ${file}`;
     }
     $('again').hidden = Boolean(file);
+    document.querySelector('[data-memory=live]').textContent = file ? 'Recorded variables' : 'Live variables';
     for (const id of ['tab-code', 'tab-memory', 'tab-trace', 'tab-crash']) $(id).hidden = Boolean(file);
     $('tab-cache').hidden = true;
     $('jtag-problems').hidden = file === 'recording';

@@ -123,7 +123,7 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
   // A still picture of one part of the page.
   const still = async (name, part = '.more') => {
     await wait(200);
-    const clip = await run(`(() => { const { x, y, width, height } = ${one(part)}.getBoundingClientRect(); return { x, y, width, height, scale: 1.5 }; })()`);
+    const clip = await run(`(() => { const { x, y, width, height } = ${one(part)}.getBoundingClientRect(); return { x: x + scrollX, y: y + scrollY, width, height, scale: 1.5 }; })()`);
     const { data } = await send('Page.captureScreenshot', { format: 'png', clip });
     execFileSync('magick', ['png:-', '+dither', '-colors', '128', path.join(output, `${name}.png`)], { input: Buffer.from(data, 'base64') });
   };
@@ -219,7 +219,8 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
       await quiet(one('#close'));
       await size(1000, 860);
       await load(sample('heap-live.zip'));
-      for (const [words, name] of [['Confirmed Heap corruption', 'heap-damage'], ['FreeRTOS objects', 'objects'], ['Task stack usage', 'stacks']]) {
+      await quiet(one('#tab-crash'));
+      for (const [words, name] of [['Confirmed Heap corruption', 'heap-damage'], ['FreeRTOS objects', 'objects'], ['Task stack high-water marks', 'stacks']]) {
         const part = row('#crash details.reason', `/^${words}/`);
         await run(`(() => { ${part}.open = true; ${part}.scrollIntoView(); ${part}.id = 'demo-${name}'; })()`);
         await still(name, `#demo-${name}`);

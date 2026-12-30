@@ -48,6 +48,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
   await click('#find');
   await free('the search without the key');
   assert.match(await text('problem'), /Open the link/);
+  assert.equal(await run('document.getElementById("find-note").nextElementSibling.id'), 'problem', 'the error is far from its button');
   // Only the part after # changes, so the page is not loaded again.
   await run('void (location.hash = "#key=test")');
   await until('location.hash === ""', 'the key stays in the address');
@@ -260,11 +261,11 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   await shoot('esp-registers', false);
   await run('document.getElementById("line").value = "flash erase_address 0x3f0000 0x1000"; document.getElementById("send").requestSubmit()');
-  await until('/once more/.test(document.getElementById("problem").textContent)', 'a write to flash was not asked for twice');
+  await until('/again to confirm/.test(document.getElementById("problem").textContent)', 'a write to flash was not asked for twice');
   // Braces do not hide such a command.
   await free('the first question');
   await run('document.getElementById("line").value = "flash {erase_address} 0x3f0000 0x1000"; document.getElementById("send").requestSubmit()');
-  await until('/\\{erase_address\\}.*once more/.test(document.getElementById("problem").textContent)', 'braces hid a write to flash');
+  await until('/\\{erase_address\\}.*again to confirm/.test(document.getElementById("problem").textContent)', 'braces hid a write to flash');
   await run('document.getElementById("line").value = "flash erase_address 0x3f0000 0x1000"');
   assert.ok(await run('document.querySelectorAll("#every option").length > 10 && [...document.querySelectorAll("#fill option")].some((one) => one.value === "flash probe 0")'), 'the commands are not offered');
   if (!process.env.ESP_LIVE) {
@@ -366,7 +367,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     assert.match(await text('trace-text'), /window <b>stop/);
     // The statistics count the whole trace, or the instructions shown, and a PC leads to where it ran last.
     await click('[data-trace=stats]');
-    assert.match(await text('trace-stats'), /Core 0: 1,000 instructions at 3 PCs, the whole trace\. 600 branch outcomes, 67% taken\./);
+    assert.match(await text('trace-stats'), /Core 0: 1,000 instructions at 3 PCs, the whole captured trace\. 600 branch outcomes, 67% taken\./);
     assert.match(await text('trace-stats'), /0x40800dc0c\.bnez<b>work<\/b>not known60060\.0%40020067%/);
     assert.deepEqual(await run('[document.querySelector("#trace-stats b, #trace-stats i, #trace-stats img"), document.getElementById("trace-save").hidden, document.getElementById("trace-text").hidden]'), [null, true, true], 'markup of the ELF is only text');
     await click('#trace-stats [data-stats=kind]');
@@ -404,7 +405,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     // A deep one has more bars than one call can take.
     assert.equal(await run('(() => { const place = document.createElement("div"); const depth = 1000; const wide = 130; const frames = Array.from({ length: wide }, (_, index) => ({ name: `f${index}` })); Profile.flame(place, Profile.tree({ shared: { frames }, profiles: [{ samples: frames.map((_, index) => Array(depth).fill(index)), weights: frames.map(() => 1) }] })); return place.querySelectorAll(".flame button").length; })()'), 130001);
     await click('.flame button:nth-child(3)');
-    assert.match(await run('document.querySelector(".readout").textContent'), /70\.0% <b>work<\/b> with everything below it, 70\.0% itself, .*called from app_main/);
+    assert.match(await run('document.querySelector(".readout").textContent'), /70\.0% <b>work<\/b> inclusive, 70\.0% self, .*caller app_main/);
     // The trace and the profile keep their own results.
     await click('[data-trace=stats]');
     assert.match(await text('trace-stats'), /^Whole traceLast instructions.*Window 1: 6 instructions/);
@@ -514,7 +515,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await write('0x40000000', '1');
     await problem('/is in ROM/');
     await write('0x10', '1');
-    await problem('/no memory that ESP Debug Lab knows on the ESP32-C5.*once more/');
+    await problem('/no memory that ESP Debug Lab knows on the ESP32-C5.*again to confirm/');
     assert.equal(await run('document.querySelectorAll("#said .call").length'), before, 'a wrong address went to the chip');
     await run('document.getElementById("write").requestSubmit()');
     await until(`document.querySelectorAll("#said .call").length === ${before + 1}`, 'an address that is meant was not sent');
@@ -556,7 +557,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     // Another command in between takes the first answer back.
     await command('step');
     await run('document.getElementById("line").value = "flash erase_address 0x3f0000 0x1000"; document.getElementById("send").requestSubmit()');
-    await until('/once more/.test(document.getElementById("problem").textContent)', 'the question was not asked again');
+    await until('/again to confirm/.test(document.getElementById("problem").textContent)', 'the question was not asked again');
     await run('document.getElementById("send").requestSubmit()');
     await until('/flash erase_address/.test(document.getElementById("happened").textContent)', 'the second send did not go out');
   }
@@ -612,7 +613,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     assert.deepEqual(JSON.parse(await page()), JSON.parse(live));
     await click('[data-trace=stats]');
     await click('#trace-stats [data-stats=whole]');
-    assert.match(await text('trace-stats'), /Core 0: 1,000 instructions at 3 PCs, the whole trace/, 'the saved session lost the counts of the whole trace');
+    assert.match(await text('trace-stats'), /Core 0: 1,000 instructions at 3 PCs, the whole captured trace/, 'the saved session lost the counts of the whole trace');
     await click('#trace-stats button.pc');
     assert.match(await run('document.getElementById("trace-at").textContent'), /^0x40800dc0 .*branch=taken$/);
     await click('[data-trace=calls]');

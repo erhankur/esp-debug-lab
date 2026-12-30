@@ -55,8 +55,8 @@ const Profile = {};
     const graph = make('div', '', 'flame');
     const tell = (node) => {
       const { name, count, parent } = node;
-      const own = parent ? ` with everything below it, ${share(Profile.itself(node), tree.count)} itself` : '';
-      said.replaceChildren(make('b', share(count, tree.count)), ` ${name}${own}, ${whole(count)} instructions${parent?.parent ? `, called from ${parent.name}` : ''}`);
+      const own = parent ? ` inclusive, ${share(Profile.itself(node), tree.count)} self` : '';
+      said.replaceChildren(make('b', share(count, tree.count)), ` ${name}${own}, ${whole(count)} instructions${parent?.parent ? `, caller ${parent.name}` : ''}`);
     };
     const draw = (chosen) => {
       const all = Profile.layout(chosen);
@@ -65,6 +65,7 @@ const Profile = {};
       const bars = document.createDocumentFragment();
       for (const { node, row, from, width } of all) {
         const bar = make('button', node.name, node === chosen ? 'chosen' : '');
+        bar.style.setProperty('--deep', `${Math.min(row, 4) * 25}%`);
         Object.assign(bar.style, { top: `${row * 24}px`, left: `${from * 100}%`, width: `calc(${width * 100}% - 2px)` });
         bar.setAttribute('aria-label', `${node.name}, ${share(node.count, tree.count)}`);
         for (const event of ['pointerenter', 'focus']) bar.addEventListener(event, () => tell(node));

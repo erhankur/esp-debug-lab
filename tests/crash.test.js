@@ -60,7 +60,7 @@ test('the answer says what the hardware trace did, and the core dump is folded',
   global.DebugWords = { ...require('../web/debug-words.js'), escape: (text) => text.replaceAll('<', '&lt;') };
   global.ToolText = { paint: global.DebugWords.escape };
   const draw = (more) => Crash.draw({ from: 'chip', tool: 'esp-coredump', text: 'Crash: abort', ...more });
-  assert.match(draw({ trace: 'none' }), /A hardware trace would say more/);
+  assert.match(draw({ trace: 'none' }), /Capture an instruction trace/);
   assert.match(draw({ trace: 'open' }), /CONFIG_ESP_RISCV_TRACE_OPENOCD/);
   assert.match(draw({ left: 2 }), /2 tasks are missing/);
   assert.match(draw({ left: null }), /lists of FreeRTOS could not be read/);
@@ -245,13 +245,19 @@ test('a block that was freed twice shows who freed it before', () => {
 });
 
 test('the heap of a core dump file is a hint, and a crash in the heap says when it is missing', () => {
-  const draw = (heap, text = 'Crash: assert failed: tlsf_free (block already marked as free)') => Crash.draw({ from: 'file', tool: 'esp-coredump', text, ...(heap && { heap }) });
+  const draw = (heap, text = 'Crash: assert failed: tlsf_free (block already marked as free)', tasks = []) => Crash.draw({ from: 'file', tool: 'esp-coredump', text, tasks, ...(heap && { heap }) });
   const block = { address: 0x40801000, size: 16, owner: 's_<b>x</b>', global: true, used: true, text: '<i>' };
   const broken = { broken: 'proved', at: 0x40801010, before: [{ ...block, owner: null, global: false, used: false, text: null }, block], next: 'other', lost: ['radio'] };
-  assert.match(draw(broken), />Confirmed<.*Heap corruption detected.*after 0x40801010.*the task radio is there.*<li>a block without a known owner.*<li><mark>Primary suspect<\/mark> <code>s_&lt;b>x.*used up to its end.*no proof/s);
+  assert.match(draw(broken), />Confirmed<.*Heap corruption detected.*after 0x40801010.*the task radio is there.*<li>a block without a known owner.*<li><mark>Primary suspect<\/mark> <code>s_&lt;b>x.*used up to its end.*cannot identify the write/s);
   assert.doesNotMatch(draw(broken), /<[bi]>/);
   assert.match(draw({ ...broken, broken: 'likely' }), />Likely<.*Heap corruption detected.*old pointer/s);
-  assert.match(draw({ ...broken, broken: 'stopped', lost: [] }), />Likely<.*Heap corruption detected.*crashed in <code>malloc.*after 0x40801010.*Primary suspect/s);
+  assert.match(draw({ ...broken, broken: 'stopped', lost: [] }), />Likely<.*Heap corruption detected.*invalid heap metadata after 0x40801010, in the heap allocator\..*Primary suspect/s);
+  // The function comes from the calls, and not from the name of a file in the text.
+  const calls = (...names) => [{ name: 'one', crashed: true, registers: [], frames: names.map((name) => ({ name, file: /^block/.test(name) ? 'components/heap/tlsf/tlsf_block_functions.h' : null })) }];
+  const within = (...names) => /after 0x40801010, in (.*?)\. Either/.exec(draw({ ...broken, broken: 'stopped', lost: [] }, 'tlsf_block_functions.h:171', calls(...names)))[1].replace(/<\/?code>/g, '');
+  assert.equal(within('block_link_next', 'tlsf_free', 'free', 'work'), 'block_link_next() during free()');
+  assert.equal(within('panic_abort', 'tlsf_malloc', 'heap_caps_malloc', 'malloc', 'work'), 'tlsf_malloc() during malloc()');
+  assert.equal(within('work'), 'the heap allocator');
   assert.match(draw({ ...broken, broken: 'freed' }), />Likely<.*used after it was freed.*begins at 0x40801014.*<code>other<\/code> still points there/s);
   assert.match(Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: { ...broken, broken: 'twice', next: null } }, true), /freed twice.*0x40801014 was freed again.*>Identify previous deallocation/s);
   const live = (more) => Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: broken, ...more }, true);

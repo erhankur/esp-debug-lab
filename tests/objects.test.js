@@ -48,7 +48,7 @@ test('a queue has its items in their order, also behind its end, and the tasks t
   assert.deepEqual(one.senders.map((each) => [each.task, each.name, each.look]), [['two', null, null], ['<b>one</b>', 'work', [0, 1]]]);
   assert.deepEqual(read([{ address: at, size: 0x80 }]), [], 'a queue that was deleted');
   const page = Crash.draw({ from: 'file', tool: 'x', text: 'Crash: x', objects: [one] });
-  assert.match(page, /s_queue.*Queue, full, 3 of 3 items.*two<\/span> waits for a free place.*data-look="0,1">&#60;b&#62;one.*work\(\).*a\.c:7.*3e 62 3c 00<\/code> <code class="text">&#62;b&#60;\./s);
+  assert.match(page, /s_queue.*Queue full, 3 of 3 items, 4 bytes each.*two<\/span> blocked on send.*data-look="0,1">&#60;b&#62;one.*work\(\).*a\.c:7.*3e 62 3c 00<\/code> <code class="text">&#62;b&#60;\./s);
   assert.doesNotMatch(page, /<b>one/);
 });
 
@@ -82,6 +82,6 @@ test('mutexes, semaphores, event groups and held spinlocks are told apart', () =
   assert.deepEqual([objects[0].holder.task, objects[0].recursive, objects[0].times, objects[3].core], ['two', true, 2, 1]);
   assert.deepEqual([objects[2].name, objects[2].bits, objects[2].receivers[0].bits, objects[2].receivers[0].all], ['s_bits', 9, 3, true]);
   const page = Crash.draw({ from: 'halt', tool: 'x', left: 0, objects });
-  assert.match(page, /Event group, bits set 0, 3.*all of the bits 0, 1 in .*work.*\. Still missing 1.*Recursive mutex, held 2 times.*two<\/span> holds it.*Spinlock, held by core 1.*1 idle object<.*count 2 of 5/s);
+  assert.match(page, /Event group, bits set 0, 3.*all of the bits 0, 1 in .*work.*\. Still missing 1.*Recursive mutex, held 2 times.*Held by <span class="who">two.*Spinlock, held by core 1.*1 inactive object<.*count 2 of 5/s);
   assert.equal(Crash.draw({ from: 'halt', tool: 'x', left: 0 }).includes('Queues'), false);
 });

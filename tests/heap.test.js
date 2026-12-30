@@ -156,7 +156,7 @@ test('a block belongs to a task, a variable, another block or nobody', () => {
     { kind: 'block', root: 'global', name: 's_list', variable: base + 0x200, from: first }, undefined,
   ]);
   assert.deepEqual(HeapView.owners(heaps).map(({ name, bytes, count }) => [name, bytes, count]), [['s_list', 72, 2], ['main', 64, 1], ['No owner found', 24, 1]]);
-  assert.match(HeapView.say(heaps[0].blocks[3]), /The block at 0x[0-9a-f]{8} points to it.*variable s_list/);
+  assert.match(HeapView.say(heaps[0].blocks[3]), /Referenced by the block at 0x[0-9a-f]{8}.*variable s_list/);
 });
 
 test('the allocator in the ROM of some chips has data of a fixed size', () => {

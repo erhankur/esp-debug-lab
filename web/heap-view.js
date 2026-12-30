@@ -37,8 +37,8 @@ const HeapView = {};
     const { kind, name, from } = owner;
     if (kind === 'stack') return `The stack of the task ${name}.`;
     if (kind === 'task') return `The control block of the task ${name}.`;
-    if (kind === 'global') return `The variable ${name} points to it.`;
-    return `The block at 0x${hex(from)} points to it. The way there begins at the ${owner.root === 'task' ? 'task' : 'variable'} ${name}.`;
+    if (kind === 'global') return `Referenced by ${name}.`;
+    return `Referenced by the block at 0x${hex(from)}. The chain begins at the ${owner.root === 'task' ? 'task' : 'variable'} ${name}.`;
   };
 
   // How much of a stack was ever used. FreeRTOS fills a new one with 0xa5, and the task uses it from
@@ -207,7 +207,7 @@ const HeapView = {};
 
     const key = make('p', 'heap-key');
     for (const [kind, text] of [['task', 'Tasks'], ['global', 'Globals and statics'], ['nobody', 'No owner found'], ['free', 'Largest free block'], ['hole', 'Other free block'], ['unknown', 'Allocator metadata or unknown']]) key.append(make('span', kind, text));
-    key.append(make('small', '', 'A faded color is reached through another block.'));
+    key.append(make('small', '', 'Muted colors indicate indirectly referenced allocations.'));
 
     const drawn = new Map();
     // The largest one is what most people look for, and one that was not read says the least.
@@ -221,7 +221,7 @@ const HeapView = {};
       if (heap.problem) part.append(make('p', 'bad', heap.problem));
       if (heap.doubt) part.append(make('p', 'doubt', `${heap.doubt} This can be incomplete. Resume it for a moment, halt it, and read again.`));
       const end = heap.start + heap.size;
-      if (heaps.some((one) => one.start === end)) part.append(make('p', 'heap-next', `Another heap begins at 0x${hex(end)}, right after this one. ESP-IDF keeps them apart, so no block can reach from one into the other.`));
+      if (heaps.some((one) => one.start === end)) part.append(make('p', 'heap-next', `An adjacent heap begins at 0x${hex(end)}. ESP-IDF keeps them apart, so no block can reach from one into the other.`));
       if (!heap.blocks.length) return part;
       const figures = make('dl', 'heap-figures');
       // Sums of a part of the heap would look like those of all of it.
@@ -324,7 +324,7 @@ const HeapView = {};
         parts.push(line);
         if (needs) say(`This type needs ${whole(needs)} bytes, so the block is too small for it. The pointer may be old or have another type in the code.`, 'doubt');
         else if (text) parts.push(make('pre', 'heap-text', text));
-        else if (!rows) say('Raw bytes, without fields to show.');
+        else if (!rows) say('Raw bytes, no type information available.');
         else parts.push(fields(block, rows));
         if (more) say('More fields follow, which are not shown.');
       } else if (!free && !block.heap && typed) say('No pointer with a type leads to it, so only its bytes are shown.');

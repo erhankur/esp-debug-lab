@@ -16,10 +16,10 @@ const EspTime = {};
     other: 'Other accesses',
     lost: 'Undecoded traffic',
     adapter: 'Adapter setup',
-    openocd: 'Before and after traffic',
+    openocd: 'Command overhead',
     pause: 'Idle gaps',
   };
-  const kinds = { wait: 'Response wait time', work: 'Host processing', pause: 'Idle gaps',
+  const kinds = { wait: 'Response wait time', work: 'Host processing and USB submission', pause: 'Idle gaps',
     out: 'USB OUT calls', in: 'USB IN calls', control: 'USB control calls', between: 'Between USB calls' };
 
   const causeOf = ({ groups, entries, tree }, entry) => {

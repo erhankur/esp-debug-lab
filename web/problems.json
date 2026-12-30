@@ -537,10 +537,10 @@
     },
     {
       "id": "memory-way",
-      "title": "One way to read the memory did not work",
+      "title": "A memory access method failed",
       "steps": [],
       "expected": "always",
-      "harmless": "OpenOCD has several ways to reach the memory. This one did not work, for example because the chip was running, so OpenOCD tried the next. Only if none works, it also prints an error with the address.",
+      "harmless": "OpenOCD can reach the memory through the program buffer, the system bus or abstract commands. This one failed, for example because the chip was running, so OpenOCD tried the next. Only if all of them fail, an error with the address follows.",
       "lines": [
         "Failed to (read|write) memory via (program buffer|system bus|abstract access)"
       ]

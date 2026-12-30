@@ -99,7 +99,7 @@ function createServer({ place, serial, key = newKey() } = {}) {
         return;
       }
       if (/^\/api\/(esp|uart)\//.test(url.pathname) && !sameKey(request.headers['x-lab-key'], key)) {
-        throw new Refused('Open the link that ESP Debug Lab printed when it was started. This page does not have its key, which it needs to use a chip.', 403);
+        throw new Refused('Live debugging is not available on this page, because it has no key. Open the link that ESP Debug Lab printed when it was started.', 403);
       }
       // This one goes on as long as the page listens.
       if (request.method === 'POST' && url.pathname === '/api/uart/listen') {

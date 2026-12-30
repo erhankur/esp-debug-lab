@@ -45,7 +45,7 @@ test('the stack of a task says how much of it was never used', () => {
   assert.deepEqual(stacks, [{ task: 'full', size: 0x30, left: 0 }, { task: 'wide', size: 0x100, left: 0x2f }]);
   const draw = (text, more) => Crash.draw({ from: 'file', tool: 'x', text, tasks: [{ name: 'main', crashed: true, frames: Array(12).fill({ name: '<b>dig</b>' }) }], ...more });
   const page = draw('Crash: Stack protection fault', { stacks });
-  assert.match(page, /stack of full, wide is almost.*&#60;b&#62;dig.*is 12 times in the calls of main.*0 of 48 bytes left.*width:100\.0%/s);
+  assert.match(page, /stack of full, wide is almost.*&#60;b&#62;dig.*is 12 times in the calls of main.*minimum free 0 of 48 bytes.*width:100\.0%/s);
   assert.match(draw('Crash: Stack protection fault'), /calls itself/, 'the usual core dump has the calls');
   assert.doesNotMatch(draw('Crash: Load access fault'), /calls itself/);
 });
