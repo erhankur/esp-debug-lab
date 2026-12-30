@@ -1,6 +1,6 @@
 // Makes the pictures of the README and of images/README.md from the real page. It needs Chrome and
-// ImageMagick. `traffic` plays back what was recorded on an ESP32-C5, and `gallery` opens the sessions
-// in web/samples/. `crash` needs an ESP32-C5 with tools/demo-app on it, after its command `station`.
+// ImageMagick. `traffic` and `gallery` open the sessions in web/samples/, which were recorded on an
+// ESP32-C5. `crash` needs an ESP32-C5 with tools/demo-app on it, after its command `station`.
 //
 //   node tools/demo.js traffic images/traffic.gif
 //   node tools/demo.js crash images/crash.gif demo_app.elf
@@ -14,11 +14,10 @@ const path = require('node:path');
 const [scene, output, elf] = process.argv.slice(2);
 process.argv.length = 2; // The driver of Chrome takes the next one as a folder for screenshots.
 const drive = require('../tests/chrome.js');
-const place = require('../tests/esp/place.js');
 const { createServer } = require('../server/server.js');
 
 const [width, height, strip] = [1440, 960, 60]; // The strip under the page is for the words.
-const server = createServer({ key: 'demo', ...(scene === 'traffic' && { place: place(path.join(drive.profile, 'esp')) }) });
+const server = createServer({ key: 'demo' });
 const sample = (name) => path.join(__dirname, '..', 'web', 'samples', name);
 const wait = (time) => new Promise((resolve) => { setTimeout(resolve, time); });
 
@@ -130,17 +129,14 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
 
   const scenes = {
     async traffic() {
-      await quiet(one('#find'));
-      await quiet(one('[data-board]'));
-      await quiet(one('#fold'));
-      await click(one('[data-do=halt]'));
-      await say('One single step. What does the debugger really do?');
-      await frame(100);
-      await click(one('[data-do=step]'));
+      await say('One resume command. What does the debugger really do?');
+      await frame(150);
+      await run(`${one('#fold')}.click()`);
+      await click(one('[data-show*=jtag]'));
       await say('The timeline shows all of it, from the purpose down to USB OUT and USB IN');
       await frame(300);
       await run('document.getElementById("lanes").focus()');
-      for (let times = 0; times < 6; ++times) {
+      for (let times = 0; times < 2; ++times) {
         await press('+');
         await frame(25);
       }

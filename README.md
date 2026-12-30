@@ -2,12 +2,12 @@
 
 **See what your ESP chip is really doing.** Live debugging, tracing and crash analysis for Espressif's RISC-V chips, in one web page.
 
-![One single step on the timeline, its USB transfers, its JTAG commands and the bits on the wire](images/traffic.gif)
+![One resume command on the timeline, its USB transfers, its JTAG commands and the bits on the wire](images/traffic.gif)
 
 **[Try it in your browser](#without-a-board)** with a recorded session. No board needed.
 
 - Everything runs on your own computer. No account, no cloud and no npm packages.
-- Tested on the ESP32-C5, ESP32-P4 and ESP32-S31, with macOS. Linux should work too. Xtensa chips such as the ESP32 and ESP32-S3 are not supported yet.
+- Tested with the ESP32-C5, ESP32-P4 and ESP32-S31 on macOS. The automated tests pass on Linux too. Xtensa chips such as the ESP32 and ESP32-S3 are not supported yet.
 
 ### Find out why it crashed
 
