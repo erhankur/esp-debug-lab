@@ -25,7 +25,7 @@ const HeapView = {};
     if (!largest) return { holes, text: 'Nothing is free.' };
     if (!holes.length) return { holes, text: 'Not fragmented. All free memory is one contiguous block.' };
     const share = Math.round(100 * sum(holes) / sum(pieces));
-    return { holes, text: `${share || 'Less than 1'}% of the free memory is in ${holes.length === 1 ? 'one smaller block' : `${whole(holes.length)} smaller blocks`} between used ones. The largest free block has ${size(largest.size)}, and no larger allocation fits into this heap.` };
+    return { holes, text: `${share || 'Less than 1'}% fragmented, with ${holes.length === 1 ? 'one more free block' : `${whole(holes.length)} more free blocks`} beside the largest. No allocation larger than ${size(largest.size)} fits into this heap.` };
   };
 
   // Who has a block, in words.
@@ -236,7 +236,7 @@ const HeapView = {};
       if (!heap.problem) {
         const line = make('p', 'heap-holes', `${text} `);
         if (holes.length) {
-          const button = make('button', '', holes.length === 1 ? 'Show the smaller block' : 'Show the next smaller block');
+          const button = make('button', '', holes.length === 1 ? 'Show the other free block' : 'Show the next free block');
           button.addEventListener('click', () => choose(holes.find((one) => chosen.hole && heapOf(chosen) === heap && one.address > chosen.address) ?? holes[0]));
           line.append(button);
         }
@@ -324,11 +324,11 @@ const HeapView = {};
         parts.push(line);
         if (needs) say(`This type needs ${whole(needs)} bytes, so the block is too small for it. The pointer may be old or have another type in the code.`, 'doubt');
         else if (text) parts.push(make('pre', 'heap-text', text));
-        else if (!rows) say('Single bytes have no fields. Only the app knows what they mean.');
+        else if (!rows) say('Raw bytes, without fields to show.');
         else parts.push(fields(block, rows));
         if (more) say('More fields follow, which are not shown.');
       } else if (!free && !block.heap && typed) say('No pointer with a type leads to it, so only its bytes are shown.');
-      say(`The header of the block says ${whole(block.size)} bytes, ${free ? 'free' : 'in use'}, and that the block before it is ${before?.free ? 'free' : 'in use'}.`, 'heap-header');
+      say(`TLSF header: ${whole(block.size)} bytes, ${free ? 'free' : 'in use'}.${before ? ` Previous block ${before.free ? 'free' : 'in use'}.` : ''}`, 'heap-header');
       return parts;
     }
 
@@ -393,7 +393,7 @@ const HeapView = {};
       let words = HeapView.say(block);
       if (block.hole) {
         const [one, other] = [heap.blocks[index - 1], heap.blocks[index + 1]].map((side) => (side ? nameOf(side) : 'the end of the heap'));
-        words = `Smaller free block ${holes.indexOf(block) + 1} of ${holes.length}. It lies between ${index ? one : 'the start of the heap'} and ${other}. ${words}`;
+        words = `Other free block ${holes.indexOf(block) + 1} of ${holes.length}. It lies between ${index ? one : 'the start of the heap'} and ${other}. ${words}`;
       }
       const title = make('h3', '', `${whole(block.size)} bytes at 0x${hex(block.address)}`);
       const move = make('span', 'heap-move');

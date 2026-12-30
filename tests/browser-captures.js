@@ -269,10 +269,10 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
     }
   }
 
-  // The second sample has only a crash, with the line that did the damage.
+  // The second sample has only a core dump, which names a suspect and not the code.
   await open(path.join(__dirname, '..', 'web', 'samples', 'heap-crash.zip'));
   assert.equal(await text('problem'), '');
-  assert.match(await run('document.getElementById("crash-found").textContent'), /Corrupting write by copy_name\(\).*s_readings Queue, full, 6 of 6 items.*s_radio Mutex, held.*upload\s*holds it/s);
+  assert.match(await run('document.getElementById("crash-found").textContent'), /^Likely.*Primary suspect a block of upload, 16 bytes.*s_readings Queue, full, 6 of 6 items.*s_radio Mutex, held.*upload\s*holds it/s);
 
   // The sample of the README shows every result of the Memory tab without a chip.
   await open(path.join(__dirname, '..', 'web', 'samples', 'esp32c5-session.zip'));
@@ -296,12 +296,13 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   await shoot('capture-start', false);
 
   // Each example of the start page opens at its own place.
-  for (const [index, there] of [[0, '#crash-found'], [1, '#cost'], [2, '#trace-profiled'], [3, '#memory-live'], [4, '#cache-spots']]) {
+  for (const [index, there] of [[0, '#crash-found'], [1, '#detail'], [2, '#crash-found'], [3, '#trace-profiled'], [4, '#memory-live'], [5, '#cache-spots']]) {
     await run(`document.querySelectorAll('[data-example]')[${index}].click()`);
     await until(`document.body.dataset.busy === undefined && document.querySelector('${there}').getClientRects().length`, `example ${index + 1} did not open at ${there}`);
     assert.equal(await text('problem'), '');
-    if (index === 1) assert.match(await run('document.getElementById("cost").textContent.trim()'), /^46\.1 ms in total\. Watchdog disable [\d.]+ ms \(72%\)/, 'the start page names other numbers');
-    if (index === 1) assert.match(await run('document.querySelector("#history [aria-pressed=true]").textContent'), /^4\. step/);
+    if (index === 0) assert.match(await run('document.getElementById("crash-found").textContent.trim()'), /^Confirmed Heap corruption detected\. Corrupting write by copy_name\(\).*A block of upload, 16 bytes at 0x4085ed94, overflowed into the heap header.*Captured by/s);
+    if (index === 2) assert.doesNotMatch(await run('document.getElementById("crash-found").textContent'), /Confirmed|copy_name/);
+    if (index === 1) assert.match(await text('next') + await run('document.getElementById("detail").textContent'), /4\.0 ms in total.*request hart resume/s, 'the start page names another step');
     await shoot(`example-${index + 1}`, false);
     await click('#close');
   }

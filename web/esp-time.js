@@ -14,9 +14,9 @@ const EspTime = {};
     triggers: 'Breakpoint units',
     memory: 'Memory',
     other: 'Other accesses',
-    lost: 'Traffic that is not decoded',
-    adapter: 'Setting up the adapter',
-    openocd: 'OpenOCD before and after the traffic',
+    lost: 'Undecoded traffic',
+    adapter: 'Adapter setup',
+    openocd: 'Before and after traffic',
     pause: 'Idle gaps',
   };
   const kinds = { wait: 'Response wait time', work: 'Host processing', pause: 'Idle gaps',

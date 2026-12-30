@@ -117,10 +117,10 @@ input { font: inherit; color: var(--ink); background: var(--bg); min-height: 44p
 #start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 28px 7vw; align-items: start; padding-block: clamp(28px, 5vh, 72px) 32px; }
 #start h1 { font-size: clamp(32px, 3.4vw, 50px); line-height: 1.08; letter-spacing: -.03em; margin: 0; }
 .intro > p { margin: 12px 0 0; color: var(--soft); font-size: 17px; line-height: 1.5; }
-#examples { margin-top: 24px; }
+#examples { margin-top: 18px; }
 #examples h2 { font-size: 22px; margin: 0; }
 #examples p { margin: 6px 0 10px; color: var(--soft); font-size: 15px; }
-#examples button { display: block; width: calc(100% + 20px); margin: 0 -10px; padding: 9px 10px; text-align: left; background: none; border: 0; border-top: 1px solid var(--hair); border-radius: 0; }
+#examples button { display: block; width: calc(100% + 20px); margin: 0 -10px; padding: 6px 10px; text-align: left; background: none; border: 0; border-top: 1px solid var(--hair); border-radius: 0; }
 #examples button:hover:not(:disabled) { background: var(--tint); }
 #examples :is(b, small) { display: block; }
 #examples b { color: var(--pen); font-size: 17px; }
@@ -208,7 +208,7 @@ input { accent-color: var(--pen); }
 #status.stop::before { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 2h4v12H3zM9 2h4v12H9z'/%3E%3C/svg%3E"); background: var(--pen); }
 @keyframes pulse { 50% { opacity: .3; } }
 .controls { background: var(--page); border-block: 0; gap: 8px 10px; }
-.set { display: flex; border: 1px solid var(--edge); border-radius: 8px; background: var(--bg); overflow: hidden; }
+.set { display: flex; flex-wrap: wrap; border: 1px solid var(--edge); border-radius: 8px; background: var(--bg); overflow: hidden; }
 .set button { border: 0; border-radius: 0; display: inline-flex; align-items: center; gap: 6px; }
 .set button:focus-visible { outline-offset: -4px; }
 .set button:not([hidden]) ~ button { border-left: 1px solid var(--hair); }
@@ -269,9 +269,6 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 @media (max-width: 1199px) {
   .codes { gap: 12px; margin-bottom: 12px; }
 }
-@media (max-width: 760px) {
-  .set { flex-wrap: wrap; }
-}
 [data-do=connect] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.8'%3E%3Cpath d='M5 1.5v4M11 1.5v4M3 5.5h10v2a5 5 0 0 1-10 0zM8 12.5V16'/%3E%3C/svg%3E"); }
 
 /* What just happened and what comes next. A box holds the code, and the words stand beside
@@ -313,7 +310,7 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 
 /* The tabs beside the traffic, with the registers and the code of the halted hart. */
 .tabs { justify-content: flex-start; gap: 0 2px; }
-.esp .bar.tabs { align-items: stretch; padding-inline: 8px; overflow-x: auto; overflow-y: hidden; }
+.esp .bar.tabs { align-items: stretch; padding-inline: 8px; flex-wrap: wrap; }
 .tabs button { flex: none; min-height: 40px; padding: 2px 7px 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--soft); font-size: 14px; }
 .tabs button:hover:not(:disabled) { background: none; color: var(--ink); }
 .tabs button:focus-visible { outline-offset: -3px; border-radius: 8px; }
@@ -665,6 +662,11 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 .spots td:nth-child(3) { width: 25%; min-width: 50px; }
 .spots td:first-child { min-width: 150px; overflow-wrap: anywhere; }
 .spots .why { color: var(--soft); }
+@container (max-width: 500px) {
+  .spots td:nth-child(3) { width: 0; min-width: 0; padding-inline: 0; }
+  .spots .bar-of { display: none; }
+  .spots td:first-child { min-width: 110px; }
+}
 :is(#cache-counters, #cache-spots) { padding: 10px 14px; }
 #cache p { font-size: 14px; }
 #cache :is(#cache-about, #spots-about) { max-width: 90ch; color: var(--soft); }
@@ -715,7 +717,6 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
   .esp .more { grid-column: auto; grid-row: auto; }
   .time .bar { flex-wrap: wrap; }
   #history { flex-basis: 100%; }
-  .tabs { flex-wrap: wrap; }
 }
 
 /* The breakpoints, in a sheet that opens under its button. */

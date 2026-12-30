@@ -89,13 +89,14 @@ const Crash = {};
   // did it is only known after the search, so before that the text names the place and what is usual.
   const damaged = ({ kind, at, text, block }, by, live, alone) => {
     const { escape } = DebugWords;
-    const name = !block ? '' : block.name ? `<code>${escape(block.name)}</code>` : block.owner ? `a block of ${escape(block.owner)}` : 'a block without a known owner';
+    const name = !block ? '' : block.name ? `<code>${escape(block.name)}</code>` : block.owner ? `a block of <code>${escape(block.owner)}</code>` : 'a block without a known owner';
     const size = !block ? '' : block.size === null ? `the address ${hex(block.address)}` : `${block.size.toLocaleString('en')} bytes at ${hex(block.address)}`;
     const wrote = text ? ` The text <code>${escape(text)}</code> goes over it.` : '';
     const twice = kind === 'twice';
+    const guess = (usual) => (proves(by) ? '' : ` ${usual}`);
     const what = {
-      guard: `The trailing guard of ${name}, which has ${size}, was overwritten at ${hex(at)}.${wrote} Usually something wrote past the end of this block.`,
-      size: `The header after ${name}, which has ${size}, was overwritten at ${hex(at)}.${wrote} Often this block was written past its end, but a wrong index or pointer of other code does the same.`,
+      guard: `The trailing guard of ${name}, which has ${size}, was overwritten at ${hex(at)}.${wrote}${guess('Usually something wrote past the end of this block.')}`,
+      size: proves(by) && text ? `${name[0].toUpperCase()}${name.slice(1)}, ${size}, overflowed into the heap header after it at ${hex(at)}. The text is <code>${escape(text)}</code>.` : `The heap header after ${name}, which has ${size}, was overwritten at ${hex(at)}.${wrote}${guess('Often this block was written past its end, but a wrong index or pointer of other code does the same.')}`,
       head: `The ${at === block?.address ? 'leading guard' : 'size that the heap keeps in front'} of ${name}, which has ${size}, was overwritten at ${hex(at)}. Something wrote before the start of this block, or far past the end of another one.`,
       link: `The free block with ${size} was changed at ${hex(at)} after it was freed. Usually something still uses an old pointer.`,
       list: `The list of free blocks at ${hex(at)} leads to a place where no free block is. Usually a link in a freed block was overwritten, and <code>malloc</code> took it over later. The search follows it back to that block.`,
@@ -127,7 +128,7 @@ const Crash = {};
     if (!heap) return inHeap ? '<small>The crash is in the heap, but this core dump does not have it. ESP-IDF saves it with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.</small>' : '';
     const { broken, at, before, next, lost } = heap;
     if (!broken) return Crash.freedTwice.test(text) ? `${finding(null, /head != NULL/.test(text) ? 'The app freed an address where no block in use begins.' : 'A block was freed twice.', 'likely', refused)}<p>No other damage was found in the saved blocks. A core dump does not have the free ones. ${/head != NULL/.test(text) ? 'Usually the block was freed before, or the pointer was changed after <code>malloc</code>.' : 'The call stack shows the second free, not the first.'}</p></details>` : '';
-    const nameOf = ({ owner, global }) => (global ? `<code>${escape(owner)}</code>` : owner ? `a block of ${escape(owner)}` : 'a block without a known owner');
+    const nameOf = ({ owner, global }) => (global ? `<code>${escape(owner)}</code>` : owner ? `a block of <code>${escape(owner)}</code>` : 'a block without a known owner');
     if (broken === 'twice' || broken === 'freed') {
       const twice = broken === 'twice';
       return finding(twice ? null : by, twice ? 'A block was freed twice.' : 'A block was used after it was freed', 'likely', twice ? refused : 'The crash is in the allocator, and the core dump has no block in use at that place.', twice ? '' : elsewhere) + written(by, twice)
@@ -240,7 +241,7 @@ const Crash = {};
   Crash.freedTwice = /block already marked as free|multi_heap_free multi_heap_poisoning\.c:\d+ \(head != NULL\)/;
 
   // In which task or interrupt some code ran.
-  Crash.where = ({ task, core, interrupt }) => `${interrupt ? 'in an interrupt' : task ? `in the task ${DebugWords.escape(task)}` : 'in code of no known task'}${core === null || core === undefined ? '' : ` on core ${core}`}`;
+  Crash.where = ({ task, core, interrupt }) => `${interrupt ? 'in an interrupt' : task ? `in the task <code>${DebugWords.escape(task)}</code>` : 'in code of no known task'}${core === null || core === undefined ? '' : ` on core ${core}`}`;
 
   // The crash in a UART log that has only the registers and the stack, and the chip if the log names it.
   Crash.panicOf = (text) => {

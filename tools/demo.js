@@ -166,9 +166,6 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
         await frame(9);
       }
       await frame(200);
-      await say('And where the time went');
-      await click(one('#jtag-cost'));
-      await frame(350);
     },
     async crash() {
       await quiet(one('#find'));
@@ -221,7 +218,7 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
       }
       await quiet(one('#close'));
       await size(1000, 860);
-      await load(sample('heap-crash.zip'));
+      await load(sample('heap-live.zip'));
       for (const [words, name] of [['Confirmed Heap corruption', 'heap-damage'], ['FreeRTOS objects', 'objects'], ['Task stack usage', 'stacks']]) {
         const part = row('#crash details.reason', `/^${words}/`);
         await run(`(() => { ${part}.open = true; ${part}.scrollIntoView(); ${part}.id = 'demo-${name}'; })()`);

@@ -361,7 +361,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await free('the end of the trace');
     assert.deepEqual([await text('trace-on'), await text('trace-said'), await open()], ['', 'Done.', 'trace']);
     assert.match(await text('trace-text'), /history <b>stop<\/b>/);
-    assert.match(await text('trace-about'), /belong to the stop itself/);
+    assert.match(await text('trace-about'), /belong to the halt itself/);
     await click('[data-trace=code]');
     assert.match(await text('trace-text'), /window <b>stop/);
     // The statistics count the whole trace, or the instructions shown, and a PC leads to where it ran last.

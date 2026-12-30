@@ -189,7 +189,7 @@ test('damage of the heap comes before the crash, and names are only text', () =>
   assert.match(head(damage.block.address), /The leading guard of/);
   assert.match(head(damage.block.address + 4), /The size that the heap keeps in front of/, 'an intact guard is blamed');
   const found = draw({ by }, true);
-  assert.match(found, /Corrupting write by copy\(\) at main\/a\.c:2.*task &lt;u>t.*<mark> +2 +a&lt;b;<\/mark>.*Show the block/s);
+  assert.match(found, /Corrupting write by copy\(\) at main\/a\.c:2.*task <code>&lt;u>t.*<mark> +2 +a&lt;b;<\/mark>.*Show the block/s);
   assert.doesNotMatch(found, /<[iu]>/);
 });
 
@@ -241,7 +241,7 @@ test('a block that was freed twice shows who freed it before', () => {
   const page = Crash.draw({ from: 'heap', by, damage: { kind: 'twice', at: 1, text: null, block: { address: 0x40801000, size: 16, name: null, owner: null } } }, true);
   assert.match(Crash.draw({ from: 'heap', damage: { kind: 'list', at: 0x40801000, text: null, block: null } }, true), /list of free blocks at 0x40801000.*data-writer="heap"/);
   assert.doesNotMatch(Crash.draw({ from: 'heap', by: { ...by, earlier: undefined }, damage: { kind: 'twice', at: 1, text: null, block: { address: 0x40801000, size: 16, name: null, owner: null } } }), /Confirmed/);
-  assert.match(page, />Likely<.*freed twice.*>Likely<\/span> Previously freed by work\(\) at main\/a\.c:5.*<li>release\(\) at main\/a\.c:9, in the task two on core 1/s);
+  assert.match(page, />Likely<.*freed twice.*>Likely<\/span> Previously freed by work\(\) at main\/a\.c:5.*<li>release\(\) at main\/a\.c:9, in the task <code>two<\/code> on core 1/s);
 });
 
 test('the heap of a core dump file is a hint, and a crash in the heap says when it is missing', () => {

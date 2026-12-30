@@ -68,7 +68,7 @@ const Failures = {};
     if (bus) return { ...bus, short: 'bus error' };
     if (group.items.some((index) => items[index].k === 'access' && items[index].answer?.op === 2)) return { short: 'refused', why: 'The debug module refused the access.' };
     const [early] = errors;
-    if (group.busy || early) return { short: 'busy, the target was not ready', why: 'The chip had not finished what came before.', busy: true, proof: early?.proof, label: early?.label };
+    if (group.busy || early) return { short: 'target busy', why: 'The chip had not finished what came before.', busy: true, proof: early?.proof, label: early?.label };
     return null;
   }
 

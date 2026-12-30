@@ -504,7 +504,7 @@
       }).join('');
     };
     const line = (name, of) => `<span>${name}</span><b>${of(sum)}</b><span>${other ? of(other) : ''}</span>`;
-    const clocks = sum.least === null || sum.clocks === 0 ? '' : `<p class="note">The JTAG clocks alone need ${span(sum.least)} at ${shown.speed / 1000} MHz. That is ${percent(sum.least / sum.time)} of the time, so ${sum.least / sum.time < 0.2 ? 'a faster clock would change little. The number of round trips counts.' : 'the speed of the clock counts.'}</p>`;
+    const clocks = sum.least === null || sum.clocks === 0 ? '' : `<p class="note">The JTAG clocks need at least ${span(sum.least)} at ${shown.speed / 1000} MHz, ${percent(sum.least / sum.time)} of the time. ${sum.least / sum.time < 0.2 ? 'A faster clock can save no more than that.' : 'A faster clock could help.'}</p>`;
     const versions = other && shown.kind !== 'capture' && shown.from !== second.from ? `<p class="note">The first ran on OpenOCD ${escape(shown.from)}, the second on ${escape(second.from)}.</p>` : '';
     $('cost').innerHTML = `${shown.kind === 'details' ? '<p class="slow">OpenOCD wrote its detailed log here, which makes everything much slower. Judge speed by a recording without it.</p>' : ''}
 <p class="verdict">${escape(verdict(shown))}</p>${other ? `<p class="note">Full bars are ${escape(titleOf(shown))}. Empty bars are ${escape(titleOf(second))}.</p>` : ''}${versions}
@@ -1314,7 +1314,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     const { time, gaps, where } = VariableView.draw($('live-found'), watched, { kind: kindOf(), aim: spot });
     sayLive(problem || (!on ? `${count(samples.length, 'sample')} in ${(time / 1000).toFixed(1)} s${gaps ? `, with ${count(gaps, 'gap')}` : ''}.` : paused ? `Paused, since ${paused}.` : 'Watching.'), Boolean(problem));
     $('live-when').textContent = where ? `${where}.` : '';
-    $('live-about').textContent = `${cut ? 'Only the last five minutes are kept. ' : ''}Each value is read about ten times a second, so a change that is shorter can be missed. The variables of one moment are read one after the other.`;
+    $('live-about').textContent = `${cut ? 'Only the last five minutes are kept. ' : ''}Read about ten times a second without halting the app. A shorter change can be missed, and the variables are read one after the other.`;
     return undefined;
   }
   $('live-as').addEventListener('change', drawLive);
@@ -1372,7 +1372,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   function drawChanges(found) {
     changed = found;
     $('changes-found').innerHTML = found ? Changes.draw(found) : '';
-    $('changes-about').textContent = found ? '' : 'Name a global or static variable of 1, 2 or 4 bytes. ESP Debug Lab lists each line of code that writes to it, and can halt the target when it becomes a value. Each write halts the app for a moment, so its timing changes. Writes by DMA are not seen.';
+    $('changes-about').textContent = found ? '' : 'A hardware watchpoint on a global or static variable of 1, 2 or 4 bytes. It lists the lines of code that write to it while it watches, and can halt the target at a value. Each write halts the app for a moment, so its timing changes. Writes by DMA are not seen.';
   }
   const followChanges = () => during(async () => {
     const [name, until] = ['changes-name', 'changes-until'].map((id) => $(id).value.trim());
@@ -1693,7 +1693,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     if (answer.failed) return sayTrace(said, true);
     const { problem, raw, ...found } = answer.trace;
     const frozen = answer.output.some((one) => /frozen by a panic/.test(one.text));
-    const about = frozen ? 'The newest is at the end, where the app crashed.' : `The newest is at the end.${/stop$/.test(answer.command) ? ' The last calls belong to the stop itself.' : ''}`;
+    const about = frozen ? 'Oldest first. The app crashed at the end.' : `Oldest first.${/stop$/.test(answer.command) ? ' The last calls belong to the halt itself.' : ''}`;
     if (!/^(calls|code|stats)$/.test(view)) view = 'calls';
     // What cannot be read here can still be saved with the session.
     const unread = problem && `The trace could not be read, but it is saved with the session. ${problem}`;

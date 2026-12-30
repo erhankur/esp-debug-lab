@@ -6,7 +6,7 @@ All of them come from the real page. The [README](../README.md) lists every feat
 
 ### Heap corruption analysis
 
-![The line that wrote past the end of a block, its calls, and the blocks before the damage](heap-damage.png)
+![The block that overflowed, the line that wrote past its end, and its calls](heap-damage.png)
 
 ### FreeRTOS objects
 

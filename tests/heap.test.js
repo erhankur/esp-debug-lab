@@ -194,8 +194,8 @@ test('the words on holes tell fragments from the largest free piece', () => {
   const of = (...pieces) => HeapView.holes({ blocks: [{ size: 50 }, ...pieces.map((size) => ({ size, free: true }))] });
   assert.match(of().text, /Nothing is free/);
   assert.match(of(500).text, /^Not fragmented/);
-  assert.match(of(100, 600, 300).text, /^40% .* in 2 smaller blocks .* largest free block has 600 bytes/);
-  assert.match(of(1, 9000).text, /^Less than 1% .* in one smaller block/);
+  assert.match(of(100, 600, 300).text, /^40% .* 2 more free blocks .* larger than 600 bytes/);
+  assert.match(of(1, 9000).text, /^Less than 1% .* one more free block/);
 });
 
 test('a core dump that ends a heap too early shows the blocks to look at first', () => {

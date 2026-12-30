@@ -61,7 +61,7 @@ More in the [pictures of the other features](images/README.md).
 
 Open <https://erhankur.github.io/esp-debug-lab/> and choose one of the examples. They come from a real ESP32-C5.
 
-One is the crash of the second picture above, from its core dump. The others open different places of one debug session, which has all of this:
+Two show the crash of the second picture above, once live with a watchpoint and once from its core dump alone. The others open different places of one debug session, which has all of this:
 
 | Look at | What you see |
 | --- | --- |

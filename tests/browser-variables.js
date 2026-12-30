@@ -94,13 +94,13 @@ drive(server, 'Live variables', async ({ send, run, press, size, visit, until, s
   assert.match(await block(), /^200 bytes.*Free\./, 'a freed block that was damaged is not shown');
   await draw(null);
   assert.match(await block(), /^400 bytes at 0x40800\w+.*No task and no variable/, 'the largest block does not come first');
-  assert.match(await text('heap-found'), /RAM0x40800000–0x40800514, 1,300 bytes.*It is <b>odd<\/b>\..*Another heap begins at 0x40800514.*Used860 bytesin 4 blocksFree272 bytesin 2 blocks.*23% of the free memory is in one smaller block.*The whole heap, 1,300 bytes.*RTC RAM0x40800514–.*Not inspected/s);
+  assert.match(await text('heap-found'), /RAM0x40800000–0x40800514, 1,300 bytes.*It is <b>odd<\/b>\..*Another heap begins at 0x40800514.*Used860 bytesin 4 blocksFree272 bytesin 2 blocks.*23% fragmented, with one more free block.*The whole heap, 1,300 bytes.*RTC RAM0x40800514–.*Not inspected/s);
   assert.deepEqual(await run('[...document.querySelectorAll(".heap-owners tbody tr")].map((one) => one.textContent)'), ['No owner found4602', '<b>s_list</b>4002']);
   await run('for (let left = 3; left > 0; left -= 1) document.querySelector(".heap-strip").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }))');
   assert.match(await block(), /^100 bytes at 0x40800068.*The variable <b>s_list<\/b> points to it/);
   assert.equal(await run('document.querySelectorAll(".heap-bytes button").length'), 1, 'a pointer of the allocator leads somewhere');
   await click('.heap-bytes button');
-  assert.match(await block(), /^300 bytes.*The block at 0x40800068 points to it.*It is <i>full<\/i>\..*Type <b>item_t<\/b>, from the pointer next in the block at 0x40800068\..*next0x40800068item_t \*id7int.*says 300 bytes, in use.*hello.*Show more, 44 bytes are left/s);
+  assert.match(await block(), /^300 bytes.*The block at 0x40800068 points to it.*It is <i>full<\/i>\..*Type <b>item_t<\/b>, from the pointer next in the block at 0x40800068\..*next0x40800068item_t \*id7int.*TLSF header: 300 bytes, in use.*hello.*Show more, 44 bytes are left/s);
   assert.equal(await run('document.querySelector(".heap-block details").open'), false, 'the bytes stand before the fields');
   await click('.heap-block summary');
   await run('document.querySelectorAll(".heap-fields tbody tr")[1].dispatchEvent(new PointerEvent("pointerenter"))');
@@ -118,7 +118,7 @@ drive(server, 'Live variables', async ({ send, run, press, size, visit, until, s
   await mouse('mouseReleased', 600 / 1300);
   assert.match(await block(), /^200 bytes.*Free\./);
   await click('.heap-holes button');
-  assert.match(await block(), /^60 bytes.*Smaller free block 1 of 1\. It lies between no owner and no owner/);
+  assert.match(await block(), /^60 bytes.*Other free block 1 of 1\. It lies between no owner and no owner/);
   await mouse('mouseWheel', 0, { button: 'none', buttons: 0, deltaX: 0, deltaY: -100, modifiers: 2 });
   await until('document.querySelector(".heap-ends").textContent === "0x408000000x4080028a"', 'the wheel does not zoom');
   await mouse('mousePressed', 0.5);

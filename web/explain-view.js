@@ -98,7 +98,7 @@ const ExplainView = {};
     heard.add(element);
     const { problems, others, notes } = explain(lines, book, find, config);
     const first = problems.find((one) => !one.harmless);
-    const nothing = problems.length + others.length ? '' : '<p>OpenOCD has printed no error that is known here.</p>';
+    const nothing = problems.length + others.length ? '' : '<p>No known OpenOCD errors found.</p>';
     element.innerHTML = drawConfig(notes) + nothing + problems.map((one) => draw(one, one === first, lines)).join('') + drawOthers(others, !first && others.length > 0);
     return problems.filter((one) => !one.harmless).length;
   };
