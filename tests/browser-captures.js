@@ -101,9 +101,9 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
 
   await open(synthetic('halt'));
   assert.equal(await text('problem'), '');
-  assert.match(await text('happened'), /recording from a file\. Nothing is connected/);
+  assert.match(await text('happened'), /USB\/JTAG recording of OpenOCD/);
   assert.equal(await run('["commands", "elf", "tab-code"].every((id) => document.getElementById(id).getClientRects().length === 0)'), true, 'nothing offers a command');
-  assert.match(await text('detail'), /The TAPs on the wire.*esp32c5\.tap1.*selected/s);
+  assert.match(await text('detail'), /JTAG scan chain.*esp32c5\.tap1.*selected/s);
   assert.match(await text('tree'), /⚑ halt begin.*⚑ halt end/s);
   await shoot('capture-open', false);
 
@@ -111,11 +111,11 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   await unfold('step');
   assert.equal(await run('document.querySelectorAll("#tree .usb").length'), 0);
   await run('[...document.querySelectorAll("#tree .access")].find((one) => /write.*dmcontrol/.test(one.textContent)).click()');
-  assert.match(await text('detail'), /Write dmcontrol.*haltreq.*The USB transfers that carried it.*1 transfer with 19 bytes in 120 µs.*Gap before.*#\d+.*out →write dmcontrol = 0x80000001.*120 µs.*OKFlush.*← indmcontrol accepted/s);
+  assert.match(await text('detail'), /Write dmcontrol.*haltreq.*USB transfers.*1 transfer with 19 bytes in 120 µs.*Gap before.*#\d+.*out →write dmcontrol = 0x80000001.*120 µs.*OKFlush.*← indmcontrol accepted/s);
   assert.ok(await run('document.querySelectorAll("#lanes .related").length > 0'), 'the timeline shows its transfers');
   await shoot('capture-access', false);
   await click('#detail [data-entry]');
-  assert.match(await text('detail'), /A transfer to the adapter, #\d+.*0000.*JTAG accesses in it.*Called.*Returned.*The call took.*Asked for.*Result.*OK.*JTAG queue.*TDO bits expected/s);
+  assert.match(await text('detail'), /A transfer to the adapter, #\d+.*0000.*JTAG accesses in it.*Called.*Returned.*The call took.*Requested.*Result.*OK.*JTAG queue.*TDO bits expected/s);
   assert.match(await chosen(), /out → #\d+/);
   assert.match(await text('meaning'), /Byte 0 is two commands for the adapter\..*TMS/s);
   await run('document.getElementById("dump").focus()');
@@ -166,7 +166,7 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   await press('ArrowRight');
   assert.match(await text('detail'), /An answer from the adapter, #2.*holds what TDO showed/s);
   await click('#jtag-cost');
-  assert.match(await text('cost'), /In calls that read750 µs.*In calls that send720 µs/s);
+  assert.match(await text('cost'), /USB IN calls750 µs.*USB OUT calls720 µs/s);
 
   // A failure is seen while its step is closed.
   await theme('dark');
@@ -296,12 +296,12 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   await shoot('capture-start', false);
 
   // Each example of the start page opens at its own place.
-  for (const [index, there] of [[0, '#crash-found'], [1, '#memory-live'], [2, '#jtag'], [3, '#trace-profiled'], [4, '#cache-spots']]) {
+  for (const [index, there] of [[0, '#crash-found'], [1, '#cost'], [2, '#trace-profiled'], [3, '#memory-live'], [4, '#cache-spots']]) {
     await run(`document.querySelectorAll('[data-example]')[${index}].click()`);
     await until(`document.body.dataset.busy === undefined && document.querySelector('${there}').getClientRects().length`, `example ${index + 1} did not open at ${there}`);
     assert.equal(await text('problem'), '');
-    if (index === 2) assert.match(await text('detail'), /tselect/);
-    if (index === 2) assert.match(await run('document.querySelector("#history [aria-pressed=true]").textContent'), /^4\. step/);
+    if (index === 1) assert.match(await run('document.getElementById("cost").textContent.trim()'), /^46\.1 ms in total\. Watchdog disable [\d.]+ ms \(72%\)/, 'the start page names other numbers');
+    if (index === 1) assert.match(await run('document.querySelector("#history [aria-pressed=true]").textContent'), /^4\. step/);
     await shoot(`example-${index + 1}`, false);
     await click('#close');
   }
@@ -326,12 +326,12 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
     await open(app, 'file');
     assert.deepEqual([await text('problem'), await text('name')], ['', 'ESP32-C5']);
     const seen = async () => {
-      assert.match(await text('crash-found'), /The app crashed\..*From the core dump file.*, by esp-coredump/s);
+      assert.match(await text('crash-found'), /From the core dump file.*, by esp-coredump/s);
       assert.deepEqual(await run('[...document.querySelectorAll("#crash-tasks option")].map((one) => one.textContent)'), ['<b>main</b>, crashed', 'IDLE']);
       assert.match(await run('document.querySelector("#crash-tasks .now").textContent'), /40800dbe/);
       assert.match(await run('document.querySelector("#crash-tasks .registers").textContent'), /pc0x40800dbe/);
       // What the hardware trace shows leads to the exact instruction.
-      assert.match(await run('document.querySelector("#crash-tasks .places").textContent'), /Where the bad value came fromapp_main\(\).*newest firstapp_main\(\) called 0x40000010/);
+      assert.match(await run('document.querySelector("#crash-tasks .places").textContent'), /Origin of the bad valueapp_main\(\).*newest firstapp_main\(\) called 0x40000010/);
       await click('#crash-tasks [data-frame="2"]');
       assert.equal(await run('document.querySelector("#crash-tasks .note").textContent'), 'This instruction gave ra the value 0x00000004, read from 0x40801000.');
       await click('#crash-tasks [data-frame="1"]');
@@ -347,7 +347,7 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
     await until('window.saved', 'no file came');
     await run('{ const given = new DataTransfer(); given.items.add(window.saved); const input = document.getElementById("more"); input.files = given.files; document.body.dataset.busy = "asked"; input.dispatchEvent(new Event("change")); }');
     await until('document.body.dataset.busy === undefined', 'the saved core dump did not open');
-    assert.deepEqual([await text('problem'), await text('origin')], ['', 'A saved session']);
+    assert.deepEqual([await text('problem'), await text('status')], ['', 'Saved session']);
     await seen();
     await shoot('dump-saved', false);
     // Without a call in the core dump, or with one that leads into data, the callers of the trace count.

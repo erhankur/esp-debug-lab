@@ -17,10 +17,10 @@ const EspTime = {};
     lost: 'Traffic that is not decoded',
     adapter: 'Setting up the adapter',
     openocd: 'OpenOCD before and after the traffic',
-    pause: 'Pauses without traffic',
+    pause: 'Idle gaps',
   };
-  const kinds = { wait: 'Response wait time', work: 'Host processing', pause: 'Pauses without traffic',
-    out: 'In calls that send', in: 'In calls that read', control: 'In calls that set up the adapter', between: 'Between the calls' };
+  const kinds = { wait: 'Response wait time', work: 'Host processing', pause: 'Idle gaps',
+    out: 'USB OUT calls', in: 'USB IN calls', control: 'USB control calls', between: 'Between USB calls' };
 
   const causeOf = ({ groups, entries, tree }, entry) => {
     if (entries[entry].way === 'control') return 'adapter';

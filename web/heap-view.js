@@ -13,7 +13,7 @@ const HeapView = {};
   const kindOf = ({ free, owner, heap, hole }) => (free ? (hole ? 'hole' : 'free') : heap ? 'unknown' : !owner ? 'nobody' : `${owner.root}${owner.from === undefined ? '' : ' through'}`);
 
   // Who has a block, in a word or two.
-  const nameOf = ({ free, owner, heap, hole }) => (hole ? 'hole' : free ? 'free' : heap ? 'another heap' : !owner ? 'no owner' : owner.kind === 'stack' ? `${owner.name} stack` : owner.name);
+  const nameOf = ({ free, owner, heap }) => (free ? 'free' : heap ? 'another heap' : !owner ? 'no owner' : owner.kind === 'stack' ? `${owner.name} stack` : owner.name);
 
   // The free pieces apart from the largest one, which is what is left for the app. The others are the
   // holes between its blocks, and `text` says how much of the free memory they take.
@@ -23,9 +23,9 @@ const HeapView = {};
     const holes = pieces.filter((one) => one !== largest);
     const sum = (list) => list.reduce((all, one) => all + one.size, 0);
     if (!largest) return { holes, text: 'Nothing is free.' };
-    if (!holes.length) return { holes, text: 'All free memory is in one piece, so this heap is not fragmented.' };
+    if (!holes.length) return { holes, text: 'Not fragmented. All free memory is one contiguous block.' };
     const share = Math.round(100 * sum(holes) / sum(pieces));
-    return { holes, text: `${share || 'Less than 1'} % of the free memory is in ${holes.length === 1 ? 'one smaller hole' : `${whole(holes.length)} smaller holes`} between used blocks. The rest is one piece of ${size(largest.size)}, and no larger block fits into this heap.` };
+    return { holes, text: `${share || 'Less than 1'}% of the free memory is in ${holes.length === 1 ? 'one smaller block' : `${whole(holes.length)} smaller blocks`} between used ones. The largest free block has ${size(largest.size)}, and no larger allocation fits into this heap.` };
   };
 
   // Who has a block, in words.
@@ -47,7 +47,7 @@ const HeapView = {};
     const never = bytes.findIndex((one) => one !== 0xa5);
     const unused = never < 0 ? bytes.length : never;
     const now = `${whole(bytes.length - top)} are in use now.`;
-    return { unused, top, text: unused ? `This stack has used at most ${whole(bytes.length - unused)} of its ${whole(bytes.length)} bytes. ${now}` : `This stack has ${whole(bytes.length)} bytes and ${now} It was full once, or the app does not mark new stacks, so nobody can say how much was ever used.` };
+    return { unused, top, text: unused ? `This stack has used at most ${whole(bytes.length - unused)} of its ${whole(bytes.length)} bytes. ${now}` : `This stack has ${whole(bytes.length)} bytes and ${now} It was full once, or the app does not mark new stacks, so its highest use is not known.` };
   };
 
   // What each owner has in all heaps, the most first.
@@ -85,9 +85,9 @@ const HeapView = {};
     const largest = holes.reduce((most, one) => Math.max(most, one.size), 0);
     return [
       ['Used', size(sum(used)), `in ${whole(used.length)} blocks`],
-      ['Free', size(heap.free), `in ${whole(holes.length)} ${holes.length === 1 ? 'piece' : 'pieces'}`],
-      ['Largest free block', size(largest), 'malloc can give a little less'],
-      ['Least free so far', size(heap.low), 'since the start'],
+      ['Free', size(heap.free), `in ${whole(holes.length)} ${holes.length === 1 ? 'block' : 'blocks'}`],
+      ['Largest free block', size(largest), 'before allocator overhead'],
+      ['Minimum free', size(heap.low), 'since boot'],
     ];
   };
 
@@ -206,8 +206,8 @@ const HeapView = {};
     let bytesOpen = null; // Whether the bytes are shown, once somebody chose that.
 
     const key = make('p', 'heap-key');
-    for (const [kind, text] of [['task', 'Tasks'], ['global', 'Variables'], ['nobody', 'No owner found'], ['free', 'Largest free block'], ['hole', 'Free block'], ['unknown', 'Allocator metadata or unknown']]) key.append(make('span', kind, text));
-    key.append(make('small', '', 'A faded colour is reached through another block.'));
+    for (const [kind, text] of [['task', 'Tasks'], ['global', 'Globals and statics'], ['nobody', 'No owner found'], ['free', 'Largest free block'], ['hole', 'Other free block'], ['unknown', 'Allocator metadata or unknown']]) key.append(make('span', kind, text));
+    key.append(make('small', '', 'A faded color is reached through another block.'));
 
     const drawn = new Map();
     // The largest one is what most people look for, and one that was not read says the least.
@@ -215,13 +215,13 @@ const HeapView = {};
     const parts = order.map((heap, index) => {
       const part = make('section', 'heap');
       const title = make('h3', '', heap.name);
-      title.append(make('small', '', `0x${hex(heap.start)} to 0x${hex(heap.start + heap.size)}, ${size(heap.size)}`));
+      title.append(make('small', '', `0x${hex(heap.start)}–0x${hex(heap.start + heap.size)}, ${size(heap.size)}`));
       part.append(title);
-      if (heap.unread) part.append(make('p', '', 'ESP Debug Lab does not read this memory yet.'));
+      if (heap.unread) part.append(make('p', '', 'Not inspected, since only the main internal RAM is read.'));
       if (heap.problem) part.append(make('p', 'bad', heap.problem));
       if (heap.doubt) part.append(make('p', 'doubt', `${heap.doubt} This can be incomplete. Resume it for a moment, halt it, and read again.`));
       const end = heap.start + heap.size;
-      if (heaps.some((one) => one.start === end)) part.append(make('p', 'heap-next', `Another heap begins at 0x${hex(end)}, right behind this one. ESP-IDF keeps them apart, so no block can reach from one into the other.`));
+      if (heaps.some((one) => one.start === end)) part.append(make('p', 'heap-next', `Another heap begins at 0x${hex(end)}, right after this one. ESP-IDF keeps them apart, so no block can reach from one into the other.`));
       if (!heap.blocks.length) return part;
       const figures = make('dl', 'heap-figures');
       // Sums of a part of the heap would look like those of all of it.
@@ -236,7 +236,7 @@ const HeapView = {};
       if (!heap.problem) {
         const line = make('p', 'heap-holes', `${text} `);
         if (holes.length) {
-          const button = make('button', '', holes.length === 1 ? 'Show the hole' : 'Show the next hole');
+          const button = make('button', '', holes.length === 1 ? 'Show the smaller block' : 'Show the next smaller block');
           button.addEventListener('click', () => choose(holes.find((one) => chosen.hole && heapOf(chosen) === heap && one.address > chosen.address) ?? holes[0]));
           line.append(button);
         }
@@ -299,7 +299,7 @@ const HeapView = {};
       const parts = [];
       const say = (text, name = '') => parts.push(make('p', name, text));
       if (guard?.good) say(`The app asked for ${whole(guard.asked)} bytes. The guards around them are intact.`);
-      else if (guard) say('Something wrote past the end of this block, or over its first bytes. The guard of the heap behind its data is gone.', 'bad');
+      else if (guard) say(guard.front ? 'The leading guard of this block was overwritten.' : guard.asked > block.size - 12 ? 'The size that the heap keeps in front of this block was overwritten.' : 'Something wrote past the end of this block. Its trailing guard was overwritten.', 'bad');
       if (owner?.kind === 'stack') {
         const from = block.address + (guard ? 8 : 0);
         const bytes = ram.subarray(from - address, block.address + block.size - address);
@@ -393,7 +393,7 @@ const HeapView = {};
       let words = HeapView.say(block);
       if (block.hole) {
         const [one, other] = [heap.blocks[index - 1], heap.blocks[index + 1]].map((side) => (side ? nameOf(side) : 'the end of the heap'));
-        words = `Hole ${holes.indexOf(block) + 1} of ${holes.length}. It lies between ${index ? one : 'the start of the heap'} and ${other}. ${words}`;
+        words = `Smaller free block ${holes.indexOf(block) + 1} of ${holes.length}. It lies between ${index ? one : 'the start of the heap'} and ${other}. ${words}`;
       }
       const title = make('h3', '', `${whole(block.size)} bytes at 0x${hex(block.address)}`);
       const move = make('span', 'heap-move');

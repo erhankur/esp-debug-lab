@@ -8,7 +8,7 @@
   const count = (value, one, many = `${one}s`) => `${value.toLocaleString('en-US')} ${value === 1 ? one : many}`;
   const exact = (time) => `${time.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 3 })} µs`;
   const span = (time) => (time >= 1000 ? `${(time / 1000).toFixed(1)} ms` : `${Math.round(time)} µs`);
-  const percent = (share) => (share > 0 && share < 0.01 ? 'under 1 %' : `${Math.round(share * 100)} %`);
+  const percent = (share) => (share > 0 && share < 0.01 ? 'under 1%' : `${Math.round(share * 100)}%`);
   const about = new Map(Object.values(espCommands).flat());
   const reasons = {
     watchdogs: 'OpenOCD\'s script for this chip writes these registers after every halt. A step ends with a halt, so it does this again and again.',
@@ -320,7 +320,7 @@
 
   function drawHistory() {
     const every = visible();
-    $('history').innerHTML = every.map((one, index) => `<button data-show="${done.indexOf(one)}" aria-pressed="${one === shown}">${index + 1}. ${escape(one.command)} <small>${span(one.time)}${one.kind === 'details' ? ', slowed' : ''}</small></button>`).join('');
+    $('history').innerHTML = every.map((one, index) => `<button data-show="${done.indexOf(one)}" aria-pressed="${one === shown}">${index + 1}. ${escape(one.command)} <small>${span(one.time)}${one.kind === 'details' ? ', debug log' : ''}</small></button>`).join('');
     const pressed = $('history').querySelector('[aria-pressed=true]');
     if (pressed) $('history').scrollLeft = pressed.offsetLeft + pressed.offsetWidth - $('history').clientWidth;
     // Recordings with OpenOCD's log are slower, and those from a file have other times. So
@@ -355,7 +355,7 @@
     const { file, command } = recording;
     $('name').textContent = command;
     document.title = `${command}, recorded`;
-    $('happened').innerHTML = headline('Recording', '', [null, `This is a recording from a file. Nothing is connected.${file.synthetic ? ' It was generated, and no chip was involved.' : ''}${file.warnings.length ? ` <b class="failed">Not complete</b> ${escape(file.warnings[0])}` : ''}`]);
+    $('happened').innerHTML = headline('Recording', '', [null, `A USB/JTAG recording of OpenOCD.${file.synthetic ? ' It was generated, and no chip was involved.' : ''}${file.warnings.length ? ` <b class="failed">Not complete</b> ${escape(file.warnings[0])}` : ''}`]);
     const { steps, first } = recording.failures;
     $('next').innerHTML = first !== null ? headline('Look here', '', [null, reason(recording)])
       : headline('Timing', '', [null, `${escape(verdict(recording))}${steps.size ? ` ${count(steps.size, 'step')} did not work, but OpenOCD went on after ${steps.size === 1 ? 'it' : 'them'}.` : ''}`]);
@@ -389,7 +389,7 @@
     const extra = (key) => {
       const result = [];
       const { first } = recording.failures;
-      if (key === 'group' && first !== null) for (const one of bars.group.filter(({ group }) => group === first)) result.push({ from: one.from, to: one.to, type: 'wrong-call', data: main ? `data-group="${first}"` : '', tip: `${groups[first].text}, look here first` });
+      if (key === 'group' && first !== null) for (const one of bars.group.filter(({ group }) => group === first)) result.push({ from: one.from, to: one.to, type: 'wrong-call', data: main ? `data-group="${first}"` : '', tip: `${groups[first].text}, primary suspect` });
       if (key === 'out' || key === 'in') {
         for (const index of recording.wrong) {
           const one = recording.stretchOf.get(index);
@@ -510,7 +510,7 @@
 <p class="verdict">${escape(verdict(shown))}</p>${other ? `<p class="note">Full bars are ${escape(titleOf(shown))}. Empty bars are ${escape(titleOf(second))}.</p>` : ''}${versions}
 ${rows('causes', EspTime.causes)}
 <h3>${shown.kind === 'capture' ? 'The same time, by the USB calls' : 'Host processing and response latency'}</h3>${rows('kinds', EspTime.kinds)}
-<h3>USB transfer statistics</h3><div class="numbers">${line('Round trips', (one) => one.trips.toLocaleString('en-US'))}${line('Bytes to the adapter', (one) => one.sent.toLocaleString('en-US'))}${line('Bytes from the adapter', (one) => one.received.toLocaleString('en-US'))}${line('JTAG clocks', (one) => one.clocks.toLocaleString('en-US'))}${line('Time for one round trip', (one) => (one.trips ? span(one.time / one.trips) : 'none'))}</div>
+<h3>USB transfer statistics</h3><div class="numbers">${line('Round trips', (one) => one.trips.toLocaleString('en-US'))}${line('Bytes to the adapter', (one) => one.sent.toLocaleString('en-US'))}${line('Bytes from the adapter', (one) => one.received.toLocaleString('en-US'))}${line('JTAG clocks', (one) => one.clocks.toLocaleString('en-US'))}${line('Time per round trip', (one) => (one.trips ? span(one.time / one.trips) : 'none'))}</div>
 ${clocks}
 ${sum.lost ? `<p class="slow">${count(sum.lost, 'transfer')} could not be decoded and ${sum.lost === 1 ? 'is' : 'are'} shown as bytes only. ${shown.kind === 'capture' ? 'A reset of the TAPs in the recording gives ESP Debug Lab its place back.' : 'Reset and halt gives ESP Debug Lab its place back.'}</p>` : ''}
 <p class="note">${shown.kind === 'capture' ? 'These are times of the computer that ran OpenOCD, before and after each call into its USB library. They are not times on the cable or in the chip. The time between two calls counts for the later one. The file does not say which addresses are watchdogs, so writes to them are part of Memory.' : 'These are times of this computer. A transfer is noted when it has ended, so preparing and sending cannot be told apart.'}${shown.polls?.looks ? ` Before this command OpenOCD looked at the chip ${count(shown.polls.looks, 'time')} on its own, in ${count(shown.polls.trips, 'round trip')}. That is not counted here.` : ''}</p>`;
@@ -560,11 +560,11 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
 
   // What was sent and received
 
-  const word = (value) => (value === null || value === undefined ? 'not looked at' : `<b class="value">${hex(value)}</b>`);
+  const word = (value) => (value === null || value === undefined ? 'not sampled' : `<b class="value">${hex(value)}</b>`);
 
   // A step that failed is only a fault if it mattered, or if the cable was the reason.
   function failureWords({ failures }, number, { short, usb }) {
-    if (failures.first === number) return `<i class="failed">${short}</i> <b class="look">look here first</b>`;
+    if (failures.first === number) return `<i class="failed">${short}</i> <b class="look">primary suspect</b>`;
     if (usb) return `<i class="failed">${short}</i>`;
     return `<i class="tried">${short}</i>${failures.ended === 'worked' ? ' <small>OpenOCD went on without it</small>' : ''}`;
   }
@@ -612,7 +612,7 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
 
   function layRows() {
     rows = shown ? EspTree.rows(shown, opened) : { kind: [], ref: [] };
-    const words = !shown ? 'Nothing was recorded yet.'
+    const words = !shown ? 'No recording yet.'
       : rows.kind.length === 0 ? 'Nothing was sent, and nothing received. OpenOCD answered from what it remembers, or it did this without the chip.' : '';
     $('rows').style.height = words ? '' : `${rows.kind.length * rowHeight}px`;
     $('rows').innerHTML = words ? `<p>${words}</p>` : '';
@@ -729,14 +729,14 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
 
   function sidesOf(item, index) {
     if (item.k === 'access') {
-      const refused = item.answer?.op ? `<i class="failed">${item.answer.op === 3 ? 'busy, asked too soon' : 'refused'}</i>` : null;
+      const refused = item.answer?.op ? `<i class="failed">${item.answer.op === 3 ? 'DMI busy' : 'refused'}</i>` : null;
       return [`<i class="verb ${item.write ? 'write' : 'read'}">${item.write ? 'write' : 'read'}</i> <b class="name-of">${escape(item.register)}</b>${item.write ? `<span class="given"> =${instruction(item)} ${word(item.data)}</span>${shown.failures.marks.get(index)?.clears ? ' <small>clear the error</small>' : ''}` : ''}`,
-        refused ?? (!item.answer ? 'not fetched' : item.write ? item.answer.op === null ? 'not looked at' : '<i class="ok">accepted</i>' : `<span class="given">${word(item.answer.data)}</span>${errorWords(shown, index)}`)];
+        refused ?? (!item.answer ? 'not fetched' : item.write ? item.answer.op === null ? 'not sampled' : '<i class="ok">accepted</i>' : `<span class="given">${word(item.answer.data)}</span>${errorWords(shown, index)}`)];
     }
     if (item.k === 'select') return [`<i class="verb">select</i> <b class="name-of">${escape(item.name)}</b>`, '<small>no answer needed</small>'];
     if (item.k === 'dtmcs') return ['<i class="verb read">read</i> <b class="name-of">dtmcs</b>', word(item.answer)];
-    if (item.k === 'fetch') return ['nothing, only fetch an answer', word(item.answer?.data)];
-    return [`${item.bits} bits${item.ir ? ' of instruction' : ''}`, item.got ? `${item.bits} bits` : 'not looked at'];
+    if (item.k === 'fetch') return ['DMI nop, fetch the response', word(item.answer?.data)];
+    return [`${item.bits} bits${item.ir ? ' of instruction' : ''}`, item.got ? `${item.bits} bits` : 'not sampled'];
   }
 
   function pick(at) {
@@ -804,7 +804,7 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
     if (item.k !== 'access') return out ? nameOf(item) : `answer to ${nameOf(item)}`;
     const value = out ? item.write ? item.data : null : item.write || item.answer?.op ? null : item.answer?.data ?? null;
     if (out) return `${nameOf(item)}${value === null ? '' : ` = ${hex(value)}`}`;
-    return item.answer?.op ? `${item.register} ${item.answer.op === 3 ? 'busy' : 'refused'}` : value === null ? `${item.register} ${item.write && item.answer?.op === 0 ? 'accepted' : 'not looked at'}` : `${item.register} is ${hex(value)}`;
+    return item.answer?.op ? `${item.register} ${item.answer.op === 3 ? 'busy' : 'refused'}` : value === null ? `${item.register} ${item.write && item.answer?.op === 0 ? 'accepted' : 'not sampled'}` : `${item.register} is ${hex(value)}`;
   }
 
   // The log of some transfers. A live session does not know the columns that only a file has.
@@ -818,7 +818,7 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
       const out = one.way === 'out';
       const items = held.get(index);
       const all = items.slice(0, 20).map((item) => heldName(item, out));
-      const holds = items.length ? `${all[0]}${items.length > 1 ? `, +${items.length - 1}` : ''}` : one.lost ? 'not decoded' : one.drain ? 'only emptied the pipe' : out ? 'only clocks' : 'part of an answer';
+      const holds = items.length ? `${all[0]}${items.length > 1 ? `, +${items.length - 1}` : ''}` : one.lost ? 'not decoded' : one.drain ? 'IN pipe drained' : out ? 'only clocks' : 'part of an answer';
       const wrong = EspTree.wrong(one);
       const result = one.result ? EspCapture.resultOf(one.result) : one.bad ?? (wrong ? 'partly accepted' : 'OK');
       const cells = [`<button data-entry="${index}">${one.number ? `#${one.number}` : index + 1}</button>`, clock(began(index)), `<b class="way ${out ? '' : 'back'}">${out ? 'out →' : '← in'}</b>`, `<span title="${escape(all.join('\n'))}">${escape(holds)}</span>`,
@@ -845,7 +845,7 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
     if (level === 3) return '<p class="note">The lines of this command are in the OpenOCD console. Only debug level 4 says which transfer each belongs to.</p>';
     if (!placed) return '<p class="note">OpenOCD\'s log and the transfers do not fit together here, so its lines are not placed.</p>';
     const mine = messages.filter((one) => one.before >= from && one.before <= to && !/^log_(batch|dmi)/.test(one.function));
-    return `<h4>OpenOCD's own log here</h4>${mine.length === 0 ? '<p>It wrote nothing.</p>' : mine.slice(0, 60).map((one) => `<p class="spoken"><small>${escape(one.file)} ${one.line}, ${escape(one.function)}</small> ${escape(one.text.replace(/^\[[\w.]+\] /, ''))}</p>`).join('')}${mine.length > 60 ? `<p class="note">And ${mine.length - 60} more lines.</p>` : ''}`;
+    return `<h4>OpenOCD log</h4>${mine.length === 0 ? '<p>It wrote nothing.</p>' : mine.slice(0, 60).map((one) => `<p class="spoken"><small>${escape(one.file)} ${one.line}, ${escape(one.function)}</small> ${escape(one.text.replace(/^\[[\w.]+\] /, ''))}</p>`).join('')}${mine.length > 60 ? `<p class="note">And ${mine.length - 60} more lines.</p>` : ''}`;
   }
 
   function drawDetail() {
@@ -860,10 +860,10 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
 
   // What the file says about itself.
   function fileDetail({ file, entries, time }) {
-    const names = { producer: ['Written by'], adapter: ['Adapter'], clock: ['Clock of the computer'], clock_resolution_ns: ['Smallest step of it', ' ns'], base_speed_khz: ['Highest JTAG speed', ' kHz'], divisor: ['Speed divided by'] };
+    const names = { producer: ['Written by'], adapter: ['Adapter'], clock: ['Host clock'], clock_resolution_ns: ['Clock resolution', ' ns'], base_speed_khz: ['Base JTAG clock', ' kHz'], divisor: ['Clock divisor'] };
     const { chain } = file;
     const usb = entries.filter((one) => one.number);
-    const taps = chain ? `<h4>The TAPs on the wire</h4><div class="taps">${chain.taps.map((one) => `<b>${escape(one.name)}</b><span>${one.code === null ? 'no IDCODE' : word(one.code)}${one.expects !== null && one.code !== null && one.expects !== one.code ? ` <i class="failed">not the expected ${hex(one.expects)}</i>` : ''}</span><small>${one.enabled ? one.bypassed ? 'in BYPASS' : 'selected' : 'not on the wire'}, instruction of ${one.length} bits</small>`).join('')}</div><p class="note">As OpenOCD noted it at ${span(chain.t)}.</p>` : '';
+    const taps = chain ? `<h4>JTAG scan chain</h4><div class="taps">${chain.taps.map((one) => `<b>${escape(one.name)}</b><span>${one.code === null ? 'no IDCODE' : word(one.code)}${one.expects !== null && one.code !== null && one.expects !== one.code ? ` <i class="failed">not the expected ${hex(one.expects)}</i>` : ''}</span><small>${one.enabled ? one.bypassed ? 'in BYPASS' : 'selected' : 'not in the chain'}, instruction of ${one.length} bits</small>`).join('')}</div><p class="note">As OpenOCD noted it at ${span(chain.t)}.</p>` : '';
     return `<h3>The recording</h3>${file.warnings.map((one) => `<p class="slow">${escape(one)}</p>`).join('')}${pairs([
       ['Length', span(time)], ['USB transfers', usb.length.toLocaleString('en-US')], ['Marks', String(entries.filter((one) => one.way === 'mark').length)],
       ['Written', file.written ? escape(new Date(file.written).toLocaleString('en-GB')) : null], ['File format', escape(file.version)],
@@ -894,8 +894,8 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
     return `<h3>${paint(group.text)}</h3><p class="fact">${resultOf(shown, group)}</p>
 ${why ? `<p>${escape(why)}${seen}</p>` : ''}<p>${EspTime.causes[group.cause]}. ${reasons[group.kind] ?? reasons[group.cause]}</p>
 <p>It took <b>${span(time)}</b> with ${count(rounds(mine), 'round trip')}, which is ${percent(time / shown.time)} of the ${shown.file ? 'recording' : 'command'}.</p>
-${ProgramBuffer.runs(group.items.map((index) => shown.items[index])).map((run) => `<h4>The program that the hart ran${run.count > 1 ? `, ${count(run.count, 'time')}` : ''}</h4>${ProgramBuffer.table(run.program)}<p${run.error ? ' class="failed"' : ''}>${run.outcome}</p>`).join('')}
-<h4>The USB transfers that carried it</h4>${transferLog(carriers({ group: number }))}${spoken(group.from, group.to)}`;
+${ProgramBuffer.runs(group.items.map((index) => shown.items[index])).map((run) => `<h4>Program buffer${run.count > 1 ? `, ${count(run.count, 'time')}` : ''}</h4>${ProgramBuffer.table(run.program)}<p${run.error ? ' class="failed"' : ''}>${run.outcome}</p>`).join('')}
+<h4>USB transfers</h4>${transferLog(carriers({ group: number }))}${spoken(group.from, group.to)}`;
   }
 
   // The bytes of a transfer in lines of 16. Each one can be clicked to see its meaning.
@@ -942,9 +942,9 @@ ${ProgramBuffer.runs(group.items.map((index) => shown.items[index])).map((run) =
       ['Called', time(one.called)], ['Returned', time(one.t)], ['The call took', `<b>${exact(one.t - one.called)}</b>`],
       ['Since the call before', last ? exact(one.called - last.t) : 'nothing before it'], ['Until the next call', next ? exact(next.called - one.t) : 'nothing after it'],
       ['Purpose', escape(one.purpose), purposes[one.purpose]],
-      ['Asked for', count(one.size, 'byte')], ['Moved', count(one.done, 'byte'), one.way === 'in' && one.done < one.size && !one.result ? 'less than asked for is normal here' : ''],
+      ['Requested', count(one.size, 'byte')], ['Transferred', count(one.done, 'byte'), one.way === 'in' && one.done < one.size && !one.result ? 'less than requested is normal here' : ''],
       ['Result', one.result ? `<i class="failed">${escape(EspCapture.resultOf(one.result))}, ${one.result}</i>` : one.way === 'out' && one.done < one.size ? '<i class="failed">OK, but only partly accepted</i>' : '<i class="ok">OK</i>'],
-      ['Time limit', `${one.timeout.toLocaleString('en-US')} ms`], ['Endpoint', `0x${one.endpoint.toString(16).padStart(2, '0')}`],
+      ['Timeout', `${one.timeout.toLocaleString('en-US')} ms`], ['Endpoint', `0x${one.endpoint.toString(16).padStart(2, '0')}`],
       ['JTAG queue', one.queue === null ? null : String(one.queue)], ['Driver flush', one.way === 'control' ? null : String(one.flush)],
       ['TDO bits expected', one.way === 'control' ? null : one.bits.toLocaleString('en-US')], ['Offset in the buffer', one.offset ? String(one.offset) : null],
     ]);
@@ -974,13 +974,13 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   }
 
   function wire({ op, data, address }, width, words) {
-    const value = (one, size) => (one === null || one === undefined ? '<small>not looked at</small>' : bits(one, size));
+    const value = (one, size) => (one === null || one === undefined ? '<small>not sampled</small>' : bits(one, size));
     return `<div class="wire"><span>${words[0]}</span><span class="bits">${value(op, 2)} <small>${words[1]}</small></span><span>data</span><span class="bits">${value(data, 32)}</span><span>address</span><span class="bits">${value(address, width)}</span></div>`;
   }
 
   function itemDetail(item) {
-    const from = `<h4>The USB transfers that carried it</h4>${transferLog(range(item.from, item.back ?? item.to).filter((one) => /^(in|out)$/.test(shown.entries[one].way)))}`;
-    if (item.k === 'select') return `<h3>Select ${escape(item.name)}</h3><p>The JTAG instruction chooses which register the next scans reach. The other TAPs on the wire get BYPASS, so they only pass bits on.</p>${from}`;
+    const from = `<h4>USB transfers</h4>${transferLog(range(item.from, item.back ?? item.to).filter((one) => /^(in|out)$/.test(shown.entries[one].way)))}`;
+    if (item.k === 'select') return `<h3>Select ${escape(item.name)}</h3><p>The JTAG instruction chooses which register the next scans reach. The other TAPs in the chain get BYPASS, so they only pass bits on.</p>${from}`;
     if (item.k === 'dtmcs') return `<h3>Read <code>dtmcs</code></h3><p>${escape(debugRegisters.dtmcs.about)} OpenOCD looks here whether an access came too early.</p>${item.answer === null ? '' : `<p class="fact">${word(item.answer)}</p>${fields(debugRegisters.dtmcs, item.answer)}`}${from}`;
     if (item.k !== 'access') return `<h3>A scan of ${item.bits} bits</h3>${item.sent ? `<h4 class="side">Host request →</h4><p class="bits">${item.sent}</p>` : ''}${item.got ? `<h4 class="side received">← Target response</h4><p class="bits">${item.got}</p>` : ''}${from}`;
     const register = debugRegisters[item.register.replace(/^progbuf\d+$/, 'progbuf')];
@@ -1046,9 +1046,9 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       sentence: `This scan of ${count(item.bits, 'bit')} sends <b>${escape(Scans.sends(item))}</b>${before ? `, and brings back the answer to <b>${escape(nameOf(before))}</b>` : ''}.`,
       clocks: clocks.map((one) => ({ ...one, state: Jtag.names[one.state] ?? null })),
       bands: Scans.bands(item, signal.places),
-      carriers: `<h4>The bytes that made these clocks</h4>${list('out', (one, found) => add(found, one.out, one.digit >> 1))}
-<h4 class="received">The bytes that brought TDO back</h4>${list('back', (one, found) => add(found, one.back, one.bit >> 3)) || '<p>OpenOCD did not ask for TDO here.</p>'}
-<p class="note">ESP Debug Lab rebuilds this from the USB bytes. The order and the levels are right, but nobody recorded when each clock ran, so the even spacing is not a time. TDO is dashed where OpenOCD did not ask for it.</p>`,
+      carriers: `<h4>USB OUT bytes of these clocks</h4>${list('out', (one, found) => add(found, one.out, one.digit >> 1))}
+<h4 class="received">USB IN bytes with TDO</h4>${list('back', (one, found) => add(found, one.back, one.bit >> 3)) || '<p>OpenOCD did not ask for TDO here.</p>'}
+<p class="note">ESP Debug Lab rebuilds this from the USB bytes. The order and the levels are right, but the time of each clock is not recorded, so the even spacing is not to scale. TDO is dashed where OpenOCD did not ask for it.</p>`,
       // The first bit that was asked for says more than the way into the scan.
       start: start >= 0 ? start : Math.max(0, signal.places.indexOf(item.lead && item.k !== 'select' ? item.lead : 0)),
     };
@@ -1166,7 +1166,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   function drawMemory() {
     $('cells').innerHTML = memory ? EspMemory.table(memory) : '';
     if (!memory) {
-      $('memory-note').textContent = 'Nothing was read yet. The page reads memory only when you press Read, Read the heap, or Start under Live variables or Write tracking, since reading a peripheral can change it.';
+      $('memory-note').textContent = 'No memory read yet. The page reads memory only when you press Read, Read heap, or Start under Live variables or Write watchpoint, since reading a peripheral can change it.';
       return;
     }
     $('memory-note').textContent = `${memory.place ? `This is ${memory.place}. ` : ''}${memory.stale ? 'The target has run since this was read. ' : ''}${memory.written.size ? 'Underlined values were written and not read back. Press Read to see what the chip holds. ' : ''}${memory.stale || memory.written.size ? '' : 'Click a value to change it. Marked values differ from the read before.'}`;
@@ -1307,7 +1307,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     $('live-on').textContent = session && watched?.on ? 'on' : '';
     $('live-when').textContent = '';
     if (!watched) {
-      $('live-about').textContent = 'Nothing was watched yet. Add the ELF file, name up to four global or static variables of 4 bytes, and press Start while the app runs.';
+      $('live-about').textContent = 'No variables monitored yet. Add the ELF file, name up to four global or static variables of 4 bytes, and press Start while the app runs.';
       return sayLive('');
     }
     const { on, paused, problem, cut, samples } = watched;
@@ -1461,14 +1461,14 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     $('cache-found').hidden = !counted;
     $('cache-on').textContent = session && counted?.on ? 'on' : '';
     if (!counted) {
-      $('cache-about').textContent = 'Nothing was counted yet. Press Start while the app runs. It switches on the cache counters of the chip, and Stop switches them off. The app is not changed and not halted.';
+      $('cache-about').textContent = 'No cache samples yet. Press Start while the app runs. It switches on the cache counters of the chip, and Stop switches them off. The app is not changed and not halted.';
       return sayCache('');
     }
     const { on, own, paused, problem, samples } = counted;
     const { time, gaps, full, most } = CacheView.draw($('cache-found'), counted);
     sayCache(problem || (!on ? `${count(samples.length, 'sample')} in ${(time / 1000).toFixed(1)} s${gaps ? `, with ${count(gaps, 'gap')}` : ''}.`
       : paused ? `Paused, since ${paused}. These are the numbers since Start.` : 'Counting. These are the numbers of the last second.'), Boolean(problem));
-    $('cache-about').textContent = `${full ? 'A counter that is full stays so until the chip is reset. ' : ''}${on && !own ? 'The app uses these counters itself, so they are only read here. ' : ''}A miss is a line that had to come from the next level. Green is below 5 %, orange below 20 %, and red is more.${most === null ? '' : ` The L2 counts two accesses for each line that an L1 asks for, so memory that is read in order shows at most ${most} % there.`}`;
+    $('cache-about').textContent = `${full ? 'A saturated counter stays so until the chip is reset. ' : ''}${on && !own ? 'The app uses these counters itself, so they are only read here. ' : ''}A miss is a line that had to come from the next level. Green is below 5%, orange below 20%, and red is more.${most === null ? '' : ` The L2 counts two accesses for each line that an L1 asks for, so memory that is read in order shows at most ${most}% there.`}`;
     return undefined;
   }
   // How much of the run the page has. The server keeps the rest.
@@ -1514,8 +1514,8 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     spots = value;
     if (spots?.list.length) Hotspots.draw($('spots-found'), spots.list, aside ? null : openSpot);
     else $('spots-found').textContent = '';
-    $('spots-about').innerHTML = !spots ? 'No function was searched yet. Press Find hotspots while the app runs.'
-      : `${DebugWords.sure('estimated')}The candidate score says how well the time in a function goes with the misses, from 0 to 100. ${escape(spots.about)}<br>The chip counted the line fills and the accesses. A line fill is a miss, for which a line came from flash or PSRAM. The numbers are the middle of up to 10 calls, with everything that ran until the function came back, so also other functions, interrupts and tasks. A function with few line fills in one call can still cost much if it is called often.`;
+    $('spots-about').innerHTML = !spots ? 'No hotspot scan yet. Press Find hotspots while the app runs.'
+      : `${DebugWords.sure('confirmed')}Line fills and accesses are hardware counts, as the median of up to 10 calls. They include callees, interrupts and task switches during the call. A line fill is a miss, for which a line came from flash or PSRAM. A function with few line fills per call can still cost much if it is called often.<br>${DebugWords.sure('estimated')}The score says how well the time in a function goes with the misses, from 0 to 100. ${escape(spots.about)}`;
   }
   const openSpot = ({ name, address }) => during(async () => {
     const { where } = await ask('source', { id: session?.id, address });
@@ -1614,8 +1614,8 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     $('trace-said').classList.toggle('bad', bad);
   }
   const nothing = {
-    calls: 'Nothing was traced yet. Press Start, let the app run or crash, then Stop and retrieve trace.',
-    hot: 'No profile was taken yet. Press Profile while the app runs.',
+    calls: 'No trace captured yet. Press Start, let the app run or crash, then Stop and retrieve trace.',
+    hot: 'No profile yet. Press Profile while the app runs.',
   };
   // The statistics of the trace, worked out once for each, and how they are shown.
   let figured = { of: null, model: null };
@@ -1812,7 +1812,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     const known = new Set(all.map((one) => one.name));
     const has = (command) => command.split(' ').some((_, index, words) => known.has(words.slice(0, index + 1).join(' ')));
     const groups = Object.entries(espCommands).map(([group, list]) => [group, list.filter(([command]) => has(command))]).filter(([, list]) => list.length > 0);
-    $('fill').innerHTML = `<option value="">Common…</option>${groups.map(([group, list]) => `<optgroup label="${group}">${list.map(([command, text]) => `<option value="${command}">${command}. ${text}</option>`).join('')}</optgroup>`).join('')}`;
+    $('fill').innerHTML = `<option value="">Commands…</option>${groups.map(([group, list]) => `<optgroup label="${group}">${list.map(([command, text]) => `<option value="${command}">${command}. ${text}</option>`).join('')}</optgroup>`).join('')}`;
     $('every').innerHTML = all.map(({ name, usage, text }) => `<option value="${escape(name)}">${escape(`${usage} ${text}`.trim())}</option>`).join('');
   }
 
@@ -1932,7 +1932,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     $('crash').scrollTop = 0;
     // The old answer goes at once, so that the next one is seen to be new.
     drawCrash(null);
-    if (fits === undefined) return sayCrash('Add the ELF file of the app first. Without it nobody knows which code crashed.', true);
+    if (fits === undefined) return sayCrash('Add the matching application ELF first. It resolves the symbols and source lines.', true);
     sayCrash('Looking at the crash. This can take some seconds.');
     try {
       const { core, ...found } = await ask('crash', { id: session.id, ...Crash.find(uart.contents()), old: !uart.listening() });
@@ -2196,7 +2196,6 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
 
   // What the page shows, a chip or a file, which is a recording or a log. A file has no commands
   // and no registers.
-  const origin = $('origin').textContent;
   function present(file, bare = false) {
     const log = file === 'log';
     field = null;
@@ -2211,8 +2210,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     if (file) document.body.dataset.file = file;
     else delete document.body.dataset.file;
     $('keep').hidden = Boolean(file);
-    $('origin').hidden = false;
-    $('origin').textContent = file === 'session' ? 'A saved session' : file ? `A ${file} from a file` : origin;
+    $('origin').hidden = Boolean(file); // The state already says that it is from a file.
     if (file) {
       last = null;
       $('close').textContent = `Close ${file}`;
@@ -2293,17 +2291,16 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     const kind = panic ? 'crash log' : 'core dump';
     setAside();
     present('core dump', true);
-    $('origin').textContent = `A ${kind} from a file`;
     $('close').textContent = `Close ${kind}`;
     replace({ recordings: [], lines: [], log: [], uart: [], crash: null });
     field = { bytes, panic };
     $('name').textContent = file.name;
     $('elf-name').textContent = 'Add application ELF';
     document.title = `${file.name}, ${kind}`;
-    $('happened').innerHTML = headline(panic ? 'Crash log' : 'Core dump', '', [null, `${escape(file.name)}. Nothing is connected.`]);
+    $('happened').innerHTML = headline(panic ? 'Crash log' : 'Core dump', '', [null, `${escape(file.name)}`]);
     $('next').innerHTML = headline('Next', '', [null, 'Add the ELF file of the app that made it. It must be from the same build.']);
     $('tab-crash').hidden = false;
-    sayCrash('Without the ELF file of the app nobody knows which code crashed.');
+    sayCrash('Add the matching application ELF to resolve the symbols and source lines.');
     drawButtons();
     tab('crash');
   }
@@ -2359,7 +2356,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       throw new Error('This session file is damaged.');
     }
     const saved = new Date(about.saved);
-    $('happened').innerHTML = headline('Session', '', [null, `${escape(file.name)}${Number.isNaN(saved.getTime()) ? '' : `, saved on ${saved.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`}${about.openocd ? ` with OpenOCD ${escape(about.openocd)}` : ''}. Nothing is connected.${unknown.length ? ` It also holds ${escape(unknown.join(', '))}, which this page cannot show.` : ''}`]);
+    $('happened').innerHTML = headline('Session', '', [null, `${escape(file.name)}${Number.isNaN(saved.getTime()) ? '' : `, saved on ${saved.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`}${about.openocd ? ` with OpenOCD ${escape(about.openocd)}` : ''}.${unknown.length ? ` It also holds ${escape(unknown.join(', '))}, which this page cannot show.` : ''}`]);
     if (bare) $('next').textContent = '';
     else summarize(last);
     drawButtons();
@@ -2422,7 +2419,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       const recording = await new Promise((resolve, reject) => {
         worker.onerror = (event) => reject(new Error(`The recording could not be decoded. ${event.message ?? ''}`));
         worker.onmessage = ({ data }) => {
-          if (data.share !== undefined) say(`Decoding ${file.name}, ${Math.round(data.share * 100)} %`);
+          if (data.share !== undefined) say(`Decoding ${file.name}, ${Math.round(data.share * 100)}%`);
           else if (data.error) reject(new Error(data.error));
           else resolve(data.recording);
         };
@@ -2467,7 +2464,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     fits = value;
     $('fit').hidden = !session || value === undefined;
     $('fit').className = value === true ? 'good' : value === false ? 'bad' : '';
-    $('fit').textContent = { true: 'is on the chip', false: 'is not on the chip', code: 'has the same code in RAM' }[value] ?? 'not compared yet';
+    $('fit').textContent = { true: 'ELF verified', false: 'ELF mismatch', code: 'RAM code matches' }[value] ?? 'ELF not verified';
     $('fit').title = {
       true: 'The app on the chip has the hash of this file.',
       false: 'The app on the chip was built from another file, so the names and lines of this one are wrong for it.',

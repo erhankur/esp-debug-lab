@@ -70,7 +70,7 @@ function labels(list) {
 function only(symbols, name) {
   const found = symbols.filter((one) => one.name === name);
   if (found.length === 0) throw new Error(`The ELF file has no variable ${name}. Type its exact name.`);
-  if (new Set(found.map((one) => one.address)).size > 1) throw new Error(`The ELF file has ${found.length} symbols with the name ${name}, so nobody knows which one is meant.`);
+  if (new Set(found.map((one) => one.address)).size > 1) throw new Error(`The ELF file has ${found.length} symbols with the name ${name}, so it is not clear which one is meant.`);
   return found[0];
 }
 

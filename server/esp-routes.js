@@ -458,7 +458,7 @@ function createEsp(place) {
     // `old` says that nobody listens to the port now, so the dump can be that of an earlier crash.
     async crash({ id, dump, panic, printed, reason, old }) {
       const found = current(id);
-      if (!found.elf) throw refuse('Choose the ELF file of the application first. Without it nobody knows which code crashed.');
+      if (!found.elf) throw refuse('Choose the ELF file of the application first. It resolves the symbols and source lines.');
       stayAwake();
       const { elf, folder, symbols, hash, target: chip } = found;
       const app = typeof dump === 'string' && /^[A-Za-z0-9+/=\n]+$/.test(dump) ? async () => {
@@ -838,7 +838,7 @@ function createEsp(place) {
       }
       if (!VariableView.of(found.target)) throw refuse('ESP Debug Lab does not know the memory of this chip.');
       if (!found.symbols) throw refuse('Add the ELF file of the app first, so that its variables can be found.');
-      if (!found.hash) throw refuse('This ELF file does not have the hash that ESP-IDF puts into an app, so nobody can say whether it is the app on the chip.');
+      if (!found.hash) throw refuse('This ELF file does not have the hash that ESP-IDF puts into an app, so nothing can show that it is the app on the chip.');
       const { elf } = found;
       let symbols;
       try {

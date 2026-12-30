@@ -10,9 +10,9 @@ const CacheCounters = {};
   const unit = (name, control, mask, first, count) => ({ name, control, mask, first, count });
 
   // The size and the line of a cache stand in two registers, one after the other, with one bit set
-  // in each. `shared` says who else uses it. No register tells the number of ways.
+  // in each. No register tells the number of ways.
   // `asks` is the unit that counts two accesses for each line that the cache before it asks for.
-  const cache = (address, units, shared, asks = null) => ({ address, units, shared, asks });
+  const cache = (address, units, asks = null) => ({ address, units, asks });
 
   // `cores` are the names that OpenOCD gives the high power cores. A write of a bit in `clear`
   // clears a counter, and it stands 16 bits above the one that switches it on. `reads` are runs of counters, which all can be read while they count. `first` is
@@ -24,18 +24,18 @@ const CacheCounters = {};
       cores: ['esp32c5', 'esp32c5.hp.cpu0'],
       controls: [{ address: 0x600c8178, clear: 0x003c0000 }],
       reads: [[0x600c81bc, 10]],
-      units: [unit('L1 instructions', 0, 0x10, 0, 4), unit('L1 data', 0, 0x20, 5, 5)],
-      caches: [cache(0x600c8018, [0, 1], 'for instructions and data')],
+      units: [unit('L1 I-cache', 0, 0x10, 0, 4), unit('L1 D-cache', 0, 0x20, 5, 5)],
+      caches: [cache(0x600c8018, [0, 1])],
     },
     // Both hardware versions of the P4 have the same addresses. The first was tried on a chip v1.0.
     esp32p4: {
       cores: ['esp32p4', 'esp32p4.hp.cpu0', 'esp32p4.hp.cpu1'],
       controls: [{ address: 0x3ff1017c, clear: 0x00ff0000 }, { address: 0x3ff102fc, clear: 0xff000000 }],
       reads: [[0x3ff10180, 8], [0x3ff101c0, 10], [0x3ff10300, 8], [0x3ff10340, 10]],
-      units: [unit('L1 instructions, core 0', 0, 0x01, 0, 4), unit('L1 instructions, core 1', 0, 0x02, 4, 4), unit('L1 data, core 0', 0, 0x10, 8, 5), unit('L1 data, core 1', 0, 0x20, 13, 5),
-        unit('L2 instructions, core 0', 1, 0x0100, 18, 4), unit('L2 instructions, core 1', 1, 0x0200, 22, 4),
-        unit('L2 data, core 0', 1, 0x1000, 26, 5), unit('L2 data, core 1', 1, 0x2000, 31, 5)],
-      caches: [cache(0x3ff10010, [0, 1], 'for each core'), cache(0x3ff10018, [2, 3], 'for both cores'), cache(0x3ff10278, [4, 5, 6, 7], 'for instructions and data of both cores', 6)],
+      units: [unit('L1 I-cache, core 0', 0, 0x01, 0, 4), unit('L1 I-cache, core 1', 0, 0x02, 4, 4), unit('L1 D-cache, core 0', 0, 0x10, 8, 5), unit('L1 D-cache, core 1', 0, 0x20, 13, 5),
+        unit('L2 I-cache, core 0', 1, 0x0100, 18, 4), unit('L2 I-cache, core 1', 1, 0x0200, 22, 4),
+        unit('L2 D-cache, core 0', 1, 0x1000, 26, 5), unit('L2 D-cache, core 1', 1, 0x2000, 31, 5)],
+      caches: [cache(0x3ff10010, [0, 1]), cache(0x3ff10018, [2, 3]), cache(0x3ff10278, [4, 5, 6, 7], 6)],
     },
   };
   CacheCounters.of = (target) => (Object.hasOwn(targets, target) ? targets[target] : null);

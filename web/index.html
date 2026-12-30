@@ -10,15 +10,15 @@
 <header><b>ESP Debug <span>Lab</span></b><div id="program" hidden><h1 id="name"></h1><span id="status"></span><label class="file small" id="elf"><input type="file" id="file"><span id="elf-name">Add application ELF</span></label><span id="fit" hidden></span><label class="file small" id="another" hidden>Open file<input type="file" id="more" accept=".oujt,.zip,.log,.txt,.elf,.bin,.b64,.core,.dmp"></label><details class="menu" id="keep"><summary>Save session</summary><div class="sheet">
 <p id="keep-what"></p>
 <p>ESP Debug Lab opens the file again without the chip. Nothing is uploaded.</p>
-<p><b>Look before you give it to others.</b> It can hold memory and registers of the chip, what the app printed, such as passwords, names of folders on this computer and the source lines around a crash. Your ELF file and sdkconfig are not in it.</p>
+<p><b>Review before sharing.</b> It can hold memory and registers of the chip, what the app printed, such as passwords, names of folders on this computer and the source lines around a crash. Your ELF file and sdkconfig are not in it.</p>
 <button id="keep-now">Save to a file</button>
 </div></details><button id="again">Restart session</button><button id="close">End session</button></div><details class="menu" id="help"><summary>Help</summary><div class="sheet">
 <details open><summary>Target connection</summary>
 <p>Use the USB port that belongs to the chip's own USB-Serial-JTAG, or an ESP USB Bridge.</p>
 <p>The button only looks for boards. Nothing touches yours before you choose it.</p></details>
 <details><summary>Debugging side effects</summary>
-<p>Connecting halts the running app for a moment, looks at the chip and lets it go on.</p>
-<p>Each halt switches the chip's watchdogs off. OpenOCD's own scripts do that. They come back with the next reset.</p>
+<p>These come from OpenOCD and its target scripts, so they are the same in every tool that uses OpenOCD.</p>
+<p>When OpenOCD connects, it halts the app for a moment to examine the chip. After each halt, the script of the target disables the watchdogs until the next reset.</p>
 <p>Ending the session resumes a halted target.</p></details>
 <details><summary>Flash operations</summary>
 <p>Every command of OpenOCD works here, those that erase or write included. ESP Debug Lab writes nothing unless you send such a command, and asks again before one that changes flash.</p>
@@ -33,27 +33,28 @@
 <p>A core dump of ESP-IDF opens as an ELF file, also as read from the flash partition, as base64, or inside a UART log. A UART log with only the registers and the stack of a crash opens too, and shows the calls. Both need the ELF file of the app, and the server of ESP Debug Lab on this computer with ESP-IDF. Heap damage, deadlocks and the stack left are only in a dump with <code>CONFIG_ESP_COREDUMP_CAPTURE_DRAM</code>.</p>
 <p>What OpenOCD printed opens too. From debug level 3 on, such a log names each command and has its time.</p></details>
 <details><summary>Data handling and privacy</summary>
-<p>Everything. A file stays in this browser. Only the instructions that OpenOCD wrote into the program buffer, and a core dump with its ELF file, go to ESP Debug Lab's server on this computer, which explains them.</p>
-<p>A recording can hold firmware and memory of the chip, so think before you give it to others.</p></details>
+<p>All processing stays on this computer. A file stays in this browser. Only the instructions that OpenOCD wrote into the program buffer, and a core dump or crash log with its ELF file, go to ESP Debug Lab's server on this computer, which explains them.</p>
+<p>A recording can hold firmware and memory of the chip, so review it before sharing.</p></details>
 </div></details><span class="origin live" id="origin" hidden>Live session</span></header>
 
 <main id="start">
 <div class="intro">
-<h1>Embedded debugging, tracing and crash analysis for ESP RISC-V targets</h1>
+<h1>Debugging and trace analysis for Espressif RISC-V chips</h1>
+<p>Find the source of crashes and memory corruption, inspect the heap and FreeRTOS objects, profile execution and follow every JTAG transaction.</p>
 <section id="examples" aria-labelledby="examples-name">
-<h2 id="examples-name">Example sessions</h2>
-<p>Real recordings of an ESP32-C5. No board and no installation needed.</p>
-<button data-example="heap-crash" data-show="#tab-crash"><b>Heap corruption analysis</b><small>An out-of-bounds write, identified with a hardware watchpoint</small></button>
-<button data-example="esp32c5-session" data-show="#tab-memory [data-memory=live]"><b>FreeRTOS queue overflow</b><small>Queue depth over time, and 187 dropped samples</small></button>
-<button data-example="esp32c5-session" data-show="#history>button:nth-of-type(4) .step"><b>JTAG single-step analysis</b><small>USB transfers, JTAG scans and debug register accesses</small></button>
-<button data-example="esp32c5-session" data-show="#tab-trace [data-trace=flame]"><b>Instruction trace profiling</b><small>Instruction distribution as a flame graph</small></button>
-<button data-example="esp32c5-session" data-show="#tab-cache [data-cache=spots]"><b>Cache miss analysis</b><small>Functions associated with cache line fills</small></button>
+<h2 id="examples-name">Explore real debug sessions</h2>
+<p>Recorded on an ESP32-C5. Interactive, with no hardware or installation required.</p>
+<button data-example="heap-crash" data-show="#tab-crash"><b>Heap corruption analysis</b><small>A hardware watchpoint finds the out-of-bounds write in copy_name()</small></button>
+<button data-example="esp32c5-session" data-show="#history>button:nth-of-type(4) #jtag-cost"><b>JTAG single-step analysis</b><small>Why did one instruction step take 46.1 ms? Disabling watchdogs took 72% of it</small></button>
+<button data-example="esp32c5-session" data-show="#tab-trace [data-trace=flame]"><b>Instruction trace profiling</b><small>A flame graph from 2.18 million traced instructions</small></button>
+<button data-example="esp32c5-session" data-show="#tab-memory [data-memory=live]"><b>FreeRTOS queue overflow</b><small>187 dropped samples, plotted from RAM while the app keeps running</small></button>
+<button data-example="esp32c5-session" data-show="#tab-cache [data-cache=spots]"><b>Cache miss analysis</b><small>Functions with the most cache line fills</small></button>
 </section>
 </div>
 <section id="begin" aria-labelledby="begin-name">
 <h2 id="begin-name">Start a session</h2>
 <button id="find" class="main">Connect a board</button>
-<p id="find-note">Uses USB-JTAG. Connecting halts the target for a moment and disables its watchdogs until the next reset.</p>
+<p id="find-note">Live debugging over USB-JTAG with OpenOCD.</p>
 <div id="setup" hidden>
 <p>A browser cannot reach the debug port by itself.</p>
 <ol>
@@ -68,7 +69,7 @@ node server/server.js</pre></li>
 </div>
 <div id="boards" class="boards" aria-live="polite"></div>
 <label class="file">Open a file<input type="file" id="capture" accept=".oujt,.zip,.log,.txt,.elf,.bin,.b64,.core,.dmp"></label>
-<p>Or drag and drop it here.</p>
+<p>Analyze a capture or reopen a saved debug session. You can also drop the file here.</p>
 <ul class="opens">
 <li><b>Saved session</b> <code>.zip</code></li>
 <li><b>Core dump</b> ELF or base64</li>
@@ -77,6 +78,7 @@ node server/server.js</pre></li>
 <li><b>OpenOCD log</b></li>
 </ul>
 <p>Crash analysis requires the matching application ELF.</p>
+<p><b>All processing stays on your computer.</b></p>
 </section>
 </main>
 <p id="problem" role="alert" hidden></p>
@@ -112,11 +114,11 @@ node server/server.js</pre></li>
 <div id="listing" tabindex="0" role="region" aria-label="The code around the pc"></div>
 <div id="side">
 <details id="points" open><summary>Breakpoints <b id="point-count"></b></summary>
-<form id="point"><label for="point-at">Address or function</label><input id="point-at" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="0x42000000 or app_main"><select id="point-kind" aria-label="Kind of breakpoint"><option value="hw">Hardware</option><option value="sw">Software, only in RAM</option></select><button>Set</button></form>
+<form id="point"><label for="point-at">Address or function</label><input id="point-at" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="0x42000000 or app_main"><select id="point-kind" aria-label="Kind of breakpoint"><option value="hw">Hardware</option><option value="sw">Software (RAM only)</option></select><button>Set</button></form>
 <div id="point-list"></div>
 </details>
 <details id="chip" open><summary>Registers</summary><div id="registers"></div>
-<form id="register"><label for="register-name">Any register, by its name in OpenOCD's reg command</label><input id="register-name" list="register-names" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="mstatus"><input id="register-value" aria-label="New value, or nothing to read it" autocomplete="off" spellcheck="false" placeholder="New value, or nothing to read it"><button>Read</button></form>
+<form id="register"><label for="register-name">Register (GPR, FPR or CSR)</label><input id="register-name" list="register-names" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="mstatus"><input id="register-value" aria-label="New value, blank to read" autocomplete="off" spellcheck="false" placeholder="New value, blank to read"><button>Read</button></form>
 <datalist id="register-names"></datalist>
 <p id="register-answer" role="status"></p>
 </details>
@@ -136,10 +138,10 @@ node server/server.js</pre></li>
 <div class="head">
 <div class="bar views" id="cache-views"><div class="set" role="group" aria-label="Views of the cache"><button data-cache="counters" aria-pressed="true">Counters</button><button data-cache="spots" aria-pressed="false">Hotspots</button></div></div>
 <div class="bar acts" id="cache-acts"><button id="cache-start" class="go" title="Switches on the cache counters of the chip and reads them while the app runs. The app is not halted.">Start</button><button id="cache-stop" class="end" title="Switches the cache counters off and keeps what they counted">Stop</button><span id="cache-said" role="status"></span></div>
-<div class="bar acts" id="spots-acts" hidden><button id="spots-find">Find hotspots</button><button id="spots-cancel" hidden>Stop analysis</button><form id="spots-one"><input id="spots-name" aria-label="One function" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Or one function"><button>Count its calls</button></form><span id="spots-said" role="status"></span></div>
+<div class="bar acts" id="spots-acts" hidden><button id="spots-find">Find hotspots</button><button id="spots-cancel" hidden>Stop analysis</button><form id="spots-one"><input id="spots-name" aria-label="Function name" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Function name"><button>Measure function</button></form><span id="spots-said" role="status"></span></div>
 </div>
 <div id="cache-spots" hidden>
-<p id="spots-warn" class="hint">Find hotspots takes 60 short traces, then counts up to 10 calls of the functions with the highest candidate score. It halts the chip many times for some milliseconds, so Wi-Fi and Bluetooth can lose their connection. It needs the ELF file and an app built with the trace component.</p>
+<p id="spots-warn" class="hint">Find hotspots takes 60 short traces, then counts up to 10 calls of the functions with the highest score. It halts the chip many times for some milliseconds, so Wi-Fi and Bluetooth can lose their connection. It needs the ELF file and an app built with the trace component.</p>
 <div id="spots-found"></div>
 <p id="spots-about"></p>
 </div>
@@ -150,9 +152,9 @@ node server/server.js</pre></li>
 </div>
 <div id="memory" class="pane" role="tabpanel" aria-labelledby="tab-memory" hidden>
 <div class="head">
-<div class="bar views" id="memory-views"><div class="set" role="group" aria-label="Views of the memory"><button data-memory="cells" aria-pressed="true">Memory access</button><button data-memory="live" aria-pressed="false">Live variables</button><button data-memory="changes" aria-pressed="false">Write tracking</button><button data-memory="heap" aria-pressed="false">Heap</button></div></div>
-<div class="bar acts" id="heap-acts" hidden><button id="heap-read" title="Reads the RAM of the halted target. Nothing is written.">Read the heap</button><button id="heap-damage" hidden>Analyze corruption</button><span id="heap-said" role="status"></span></div>
-<div class="bar acts" id="changes-acts" hidden><form id="changes-form"><input id="changes-name" aria-label="The variable" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="s_dev.state"><select id="changes-from" aria-label="From when"><option value="now">from now</option><option value="reset">from a reset</option></select><input id="changes-until" aria-label="Halt when it becomes this value, or nothing" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="halt at value"><button class="go" title="Watches the variable with a hardware watchpoint. Each write halts the app for a moment.">Start</button></form><button id="changes-stop" class="end" title="Ends the search and lets the app run">Stop</button><span id="changes-said" role="status"></span></div>
+<div class="bar views" id="memory-views"><div class="set" role="group" aria-label="Views of the memory"><button data-memory="cells" aria-pressed="true">Read / write</button><button data-memory="live" aria-pressed="false">Live variables</button><button data-memory="changes" aria-pressed="false">Write watchpoint</button><button data-memory="heap" aria-pressed="false">Heap</button></div></div>
+<div class="bar acts" id="heap-acts" hidden><button id="heap-read" title="Reads the RAM of the halted target. Nothing is written.">Read heap</button><button id="heap-damage" hidden>Analyze corruption</button><span id="heap-said" role="status"></span></div>
+<div class="bar acts" id="changes-acts" hidden><form id="changes-form"><input id="changes-name" aria-label="The variable" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="s_dev.state"><select id="changes-from" aria-label="From when"><option value="now">from current state</option><option value="reset">after a reset</option></select><input id="changes-until" aria-label="Halt at this value, optional" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="halt at value (optional)"><button class="go" title="Watches the variable with a hardware watchpoint. Each write halts the app for a moment.">Start</button></form><button id="changes-stop" class="end" title="Ends the search and lets the app run">Stop</button><span id="changes-said" role="status"></span></div>
 <div class="bar acts" id="live-acts" hidden><form id="live-form"><input id="live-names" aria-label="One to four variables, with spaces between them" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="s_counter s_state"><button class="go" title="Reads these variables ten times a second while the app runs. The app is not halted.">Start</button></form><button id="live-stop" class="end" title="Ends the reading and keeps what was seen">Stop</button><span id="live-said" role="status"></span></div>
 </div>
 <div id="memory-changes" hidden>
@@ -169,8 +171,8 @@ node server/server.js</pre></li>
 <p id="live-about"></p>
 </div>
 <div id="memory-cells">
-<form id="read"><label>Address or name <input id="memory-at" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="0x40800000"></label><label>Size <select id="memory-size"><option value="4">32 bits</option><option value="2">16 bits</option><option value="1">8 bits</option></select></label><label>Count <input id="memory-count" type="number" min="1" max="1024" value="64" required></label><button>Read</button></form>
-<form id="write"><label>Write there <input id="memory-values" required autocomplete="off" spellcheck="false" placeholder="0x12, or several values with spaces"></label><button>Write</button></form>
+<form id="read"><label>Address or symbol <input id="memory-at" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="0x40800000"></label><label>Size <select id="memory-size"><option value="4">32-bit</option><option value="2">16-bit</option><option value="1">8-bit</option></select></label><label>Count <input id="memory-count" type="number" min="1" max="1024" value="64" required></label><button>Read</button></form>
+<form id="write"><label>Values to write <input id="memory-values" required autocomplete="off" spellcheck="false" placeholder="0x12, or several values with spaces"></label><button>Write</button></form>
 <p id="memory-note"></p>
 <div id="cells"></div>
 </div>

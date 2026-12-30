@@ -35,7 +35,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
   await shoot('start', false);
   await click('#help > summary');
   await click('#help details:nth-child(2) > summary');
-  assert.match(await run('document.querySelector("#help").innerText'), /watchdogs off/);
+  assert.match(await run('document.querySelector("#help").innerText'), /disables the watchdogs/);
   for (const width of [1440, 760, 390]) {
     await size(width);
     assert.equal(await run('(({ left, right }) => left >= 0 && right <= innerWidth)(document.querySelector("#help > .sheet").getBoundingClientRect()) && document.documentElement.scrollWidth <= innerWidth'), true, `the start page is cut off at ${width}`);
@@ -104,13 +104,13 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
   assert.equal(await run('document.querySelectorAll("#history button").length'), steps + 1);
   assert.deepEqual([await text('status'), /^Halted at 0x/.test(await run('document.getElementById("status").title'))], ['Halted', true]);
   assert.equal(await text('close'), 'End and resume');
-  assert.match(await text('cost'), /[\d.]+ ms in total\. Watchdog disable [\d.]+ ms \(\d+ %\)/);
+  assert.match(await text('cost'), /[\d.]+ ms in total\. Watchdog disable [\d.]+ ms \(\d+%\)/);
   await shoot('esp-step', false);
   // Every group and every transfer leads to its bytes.
   await click('#tree .leaf.step.watchdogs');
   assert.match(await text('detail'), /It took .* with \d+ round trips/);
   assert.equal(await run('/OK|Purpose/.test(document.querySelector(".transfers").textContent)'), false, 'the text log has no result and no purpose');
-  assert.match(await text('detail'), /The program that the hart ran.*progbuf0sw s1,0\(s0\).*progbuf1addi s0,s0,4.*impebreak.*It ran to its end/s);
+  assert.match(await text('detail'), /Program buffer.*progbuf0sw s1,0\(s0\).*progbuf1addi s0,s0,4.*impebreak.*It ran to its end/s);
   await shoot('esp-group', false);
   await click('#tree .leaf.access');
   assert.match(await text('detail'), /Host request.*Target response/s);
@@ -118,7 +118,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
   assert.match(await text('detail'), /Write progbuf0.*0x[0-9a-f]{8} (sw|lw|addi|fence|csr)[^ ]* /s, 'the instruction stands beside the word');
   await shoot('esp-access', false);
   await click('#jtag-signals');
-  assert.match(await text('signals'), /sends write progbuf0.*TDI.*TDO.*nobody recorded when/s);
+  assert.match(await text('signals'), /sends write progbuf0.*TDI.*TDO.*the time of each clock is not recorded/s);
   await shoot('esp-signals', false);
   await click('#jtag-detail');
   await click('#detail [data-entry]');
@@ -179,7 +179,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     assert.ok(await run('document.querySelector("#uart .line").offsetHeight < 50'), 'the buttons take two rows');
     await click('#uart-crash');
     await free('the crash without a file');
-    assert.match(await run('document.querySelector("#crash-how.bad").textContent'), /Add the ELF file/);
+    assert.match(await run('document.querySelector("#crash-how.bad").textContent'), /Add the matching application ELF/);
     assert.ok(await run('document.getElementById("crash-elf").getClientRects().length > 0'));
     assert.deepEqual(await run('[document.getElementById("uart").hidden, document.querySelector("[data-tab][aria-selected=true]").dataset.tab]'), [false, 'crash'], 'the crash is not explained beside the UART console');
     await shoot('crash-no-elf', false);
@@ -212,7 +212,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
   await run('document.getElementById("tree").scrollTop = 200');
   await until('document.querySelector("#tree .leaf.step.watchdogs") !== null', 'the list did not scroll');
   await click('#tree .leaf.step.watchdogs');
-  assert.match(await text('detail'), /OpenOCD's own log here/);
+  assert.match(await text('detail'), /OpenOCD log/);
   await shoot('esp-log', false);
   await click('#tab-code');
   // Source lines stand above their instructions, those of a header with its name.
@@ -280,7 +280,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     assert.doesNotMatch(await text('next'), /Why/);
     await click('#history button:last-of-type');
     await click('#next [data-step]');
-    assert.match(await run('document.querySelector("#tree .chosen").textContent'), /read memory 0x00000000.*look here first/);
+    assert.match(await run('document.querySelector("#tree .chosen").textContent'), /read memory 0x00000000.*primary suspect/);
     // The rows of the step say where the error was read and cleared, and Details leads there.
     const proof = 'document.querySelector("#detail [data-item].to-step")';
     assert.equal(await run(`${proof}.closest("p").textContent`), 'The target answered with an exception. It cannot read this address now. Seen in abstractcs = 0x02000301, cmderr 3.');
@@ -317,14 +317,14 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await free('the ELF file');
     assert.equal(await run('document.querySelector("[role=tab][aria-selected=true]").dataset.tab'), 'jtag', 'a new ELF file moved the reader to another tab');
     await click('#tab-code');
-    assert.equal(await text('fit'), 'has the same code in RAM');
+    assert.equal(await text('fit'), 'RAM code matches');
     await shoot('esp-elf', false);
     process.env.ESP_DEBUG_LAB_PYTHON = path.join(__dirname, 'esp', 'idf-python.js');
     await click('#tab-crash');
     await click('#crash-now');
     await free('the crash');
     assert.equal(await text('problem'), '');
-    assert.match(await text('crash-found'), /The app crashed\. text 8.*From the core dump in the UART console, by esp-coredump.*app_main\(\)/s);
+    assert.match(await text('crash-found'), /text 8.*From the core dump in the UART console, by esp-coredump.*app_main\(\)/s);
     // The registers and the tasks are there for who wants them.
     await run('document.querySelector("#crash-found details details summary").click()');
     assert.match(await text('crash-found'), /Tasks, <1> captured/);
@@ -366,14 +366,14 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     assert.match(await text('trace-text'), /window <b>stop/);
     // The statistics count the whole trace, or the instructions shown, and a PC leads to where it ran last.
     await click('[data-trace=stats]');
-    assert.match(await text('trace-stats'), /Core 0: 1,000 instructions at 3 PCs, the whole trace\. 600 branch outcomes, 67 % taken\./);
-    assert.match(await text('trace-stats'), /0x40800dc0c\.bnez<b>work<\/b>not known60060\.0 %40020067 %/);
+    assert.match(await text('trace-stats'), /Core 0: 1,000 instructions at 3 PCs, the whole trace\. 600 branch outcomes, 67% taken\./);
+    assert.match(await text('trace-stats'), /0x40800dc0c\.bnez<b>work<\/b>not known60060\.0%40020067%/);
     assert.deepEqual(await run('[document.querySelector("#trace-stats b, #trace-stats i, #trace-stats img"), document.getElementById("trace-save").hidden, document.getElementById("trace-text").hidden]'), [null, true, true], 'markup of the ELF is only text');
     await click('#trace-stats [data-stats=kind]');
-    assert.match(await text('trace-stats'), /Branch60060\.0 %Arithmetic and logic30030\.0 %Not known10010\.0 %.*<img src=x>100/);
+    assert.match(await text('trace-stats'), /Branch60060\.0%Arithmetic and logic30030\.0%Not known10010\.0%.*<img src=x>100/);
     await click('#trace-stats [data-stats=window]');
-    assert.match(await text('trace-stats'), /Window 1: 6 instructions at 3 PCs, up to the end of the trace\. 3 branch outcomes, 67 % taken\. 994 earlier instructions of the trace are not counted here\.1 gap marker\./);
-    assert.deepEqual(await run('[...document.querySelectorAll("#trace-stats tbody tr")].map((one) => one.textContent)'), ['0x40800dc0<b>work</b>i>.c:7350.0 %2167 %', '0x40800dbeapp_mainmain.c:3 long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long233.3 %–––', '0x40800dc4Unknownnot known116.7 %–––']);
+    assert.match(await text('trace-stats'), /Window 1: 6 instructions at 3 PCs, up to the end of the trace\. 3 branch outcomes, 67% taken\. 994 earlier instructions of the trace are not counted here\.1 gap marker\./);
+    assert.deepEqual(await run('[...document.querySelectorAll("#trace-stats tbody tr")].map((one) => one.textContent)'), ['0x40800dc0<b>work</b>i>.c:7350.0%2167%', '0x40800dbeapp_mainmain.c:3 long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long233.3%–––', '0x40800dc4Unknownnot known116.7%–––']);
     await shoot('trace-stats', false);
     await run('document.querySelector("#trace-stats button.pc").focus()');
     await press('Enter');
@@ -396,7 +396,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await free('the profile');
     assert.equal(await text('trace-said'), 'Done.');
     assert.match(await run('document.querySelector("#said .call:last-child").textContent'), /took \d+ samples for a profile/);
-    assert.match(await text('trace-profiled'), /70\.0 %.*<b>work<\/b>main\.c:7/s);
+    assert.match(await text('trace-profiled'), /70\.0%.*<b>work<\/b>main\.c:7/s);
     await shoot('profile-lines', false);
     await click('[data-trace=flame]');
     assert.deepEqual(await run('[...document.querySelectorAll(".flame button")].map((one) => one.textContent)'), ['all', 'app_main', '<b>work</b>', 'rest']);
@@ -404,12 +404,12 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     // A deep one has more bars than one call can take.
     assert.equal(await run('(() => { const place = document.createElement("div"); const depth = 1000; const wide = 130; const frames = Array.from({ length: wide }, (_, index) => ({ name: `f${index}` })); Profile.flame(place, Profile.tree({ shared: { frames }, profiles: [{ samples: frames.map((_, index) => Array(depth).fill(index)), weights: frames.map(() => 1) }] })); return place.querySelectorAll(".flame button").length; })()'), 130001);
     await click('.flame button:nth-child(3)');
-    assert.match(await run('document.querySelector(".readout").textContent'), /70\.0 % <b>work<\/b> with everything below it, 70\.0 % itself, .*called from app_main/);
+    assert.match(await run('document.querySelector(".readout").textContent'), /70\.0% <b>work<\/b> with everything below it, 70\.0% itself, .*called from app_main/);
     // The trace and the profile keep their own results.
     await click('[data-trace=stats]');
     assert.match(await text('trace-stats'), /^Whole traceLast instructions.*Window 1: 6 instructions/);
     await click('[data-trace=hot]');
-    assert.match(await text('trace-profiled'), /70\.0 %.*<b>work<\/b>/s);
+    assert.match(await text('trace-profiled'), /70\.0%.*<b>work<\/b>/s);
     // The cache counters are watched while the app runs, and a command does not change the tab.
     await click('#tab-cache');
     await until('!document.getElementById("cache-start").disabled', 'the cache monitor cannot be started');
@@ -418,7 +418,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     assert.deepEqual([await text('problem'), await run('document.getElementById("cache-stop").disabled')], ['', false], 'the cache monitor did not start');
     const units = () => run('[...document.querySelectorAll("#cache-found tbody tr")].map((row) => [...row.cells].map((cell) => cell.textContent + (cell.querySelector("i")?.className ?? "")).join("|"))');
     await until('/^[1-9][\\d,]*$/.test(document.querySelector("#cache-found td")?.textContent)', 'no interval of the cache counters came').catch(async (error) => { throw new Error(`${error.message}, and the tab says "${await text('cache')}"`); });
-    assert.match((await units())[0], /^L1 instructions32 KB, lines of 32 bytes\|[\d,]+\|\d+\|1\.00 %low$/);
+    assert.match((await units())[0], /^L1 I-cache32 KB, 32-byte lines\|[\d,]+\|\d+\|1\.00%low$/);
     assert.match(await text('cache-said'), /^Counting\. These are the numbers of the last second\.$/);
     assert.deepEqual([await open(), await text('cache-on')], ['cache', 'on'], 'the start changed the tab');
     await shoot('cache', false);
@@ -429,7 +429,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await click('#cache-stop');
     await free('the end of the cache monitor');
     assert.match(await text('cache-said'), /^\d+ samples in [\d.]+ s/);
-    assert.deepEqual(await run('[0, 1, 100000, 900000].map((fills) => { const place = document.createElement("div"); const sample = (at, count) => ({ at, took: 1, values: [at * 1e6, 0, 0, count, 0, 0, 0, 0, 0, 0] }); CacheView.draw(place, { target: "esp32c5", units: [0], on: false, samples: [sample(1, 0), sample(2, fills)] }); const cell = place.querySelector("td:last-child"); return `${cell.textContent} ${cell.firstChild.className}`; })'), ['0.00 % low', '< 0.01 % low', '10.00 % some', '90.00 % high']);
+    assert.deepEqual(await run('[0, 1, 100000, 900000].map((fills) => { const place = document.createElement("div"); const sample = (at, count) => ({ at, took: 1, values: [at * 1e6, 0, 0, count, 0, 0, 0, 0, 0, 0] }); CacheView.draw(place, { target: "esp32c5", units: [0], on: false, samples: [sample(1, 0), sample(2, fills)] }); const cell = place.querySelector("td:last-child"); return `${cell.textContent} ${cell.firstChild.className}`; })'), ['0.00% low', '< 0.01% low', '10.00% some', '90.00% high']);
     // The function with the misses is found, counted and shown.
     process.env.STAND_IN_SEARCH = '1';
     await click('[data-do=resume]');
@@ -447,7 +447,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await free('the count of the calls');
     assert.equal(await text('spots-said'), 'app_main has 2,501 line fills in one call, from 10 calls.');
     assert.equal(await open(), place, 'the search changed the tab');
-    assert.match(await text('spots-found'), /app_main2,5012,500 to 2,5022,600\d+$/);
+    assert.match(await text('spots-found'), /app_main2,5012,500–2,5022,600\d+$/);
     await shoot('spots', false);
     await click('#spots-found button');
     await free('the code of the function');
@@ -618,7 +618,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await click('[data-trace=calls]');
     assert.equal(await run('document.getElementById("tab-trace").hidden || document.getElementById("tab-cache").hidden'), false, 'the saved trace or the saved samples have no tab');
     assert.deepEqual([await text('status'), await text('close'), await text('name')], ['Saved session', 'Close session', 'ESP32-C5']);
-    assert.match(await text('happened'), /saved on .* Nothing is connected/);
+    assert.match(await text('happened'), /saved on /);
     assert.equal(await run('["send", "commands", "keep", "again"].some((id) => document.getElementById(id).offsetParent !== null)'), false, 'a file has controls of a chip');
     assert.match(await text('next'), /Why/);
     assert.match(await run('document.querySelector("#history [aria-pressed=true]").textContent'), new RegExp(`\\. ${await run('document.querySelector("#next code").textContent')} `));
@@ -628,7 +628,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await shoot('esp-saved', false);
     // The crash of the file has its tab, without the button that asks a chip, and the problems come from its log.
     await click('#tab-crash');
-    assert.match(await text('crash-found'), /The app crashed\. /);
+    assert.match(await text('crash-found'), /From the .*, by esp-/);
     assert.equal(await run('document.getElementById("crash-now").getClientRects().length'), 0);
     await click('#tab-jtag');
     await click('#jtag-problems');
@@ -660,9 +660,9 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     assert.equal(await text('crash-found'), '');
     assert.match(await text('log'), /Error/);
     assert.equal(await run('(() => { const lines = document.getElementById("log").textContent.split("\\n").filter((one) => one.startsWith("Error")); return lines.length - new Set(lines).size; })()'), 0, 'the errors stand there twice');
-    assert.match(await text('trace-text'), /^(Nothing was traced|No profile was taken) yet/, 'the trace of the last session is still there');
+    assert.match(await text('trace-text'), /^No (trace captured|profile) yet/, 'the trace of the last session is still there');
     await click('[data-trace=stats]');
-    assert.match(await text('trace-stats'), /^Nothing was traced yet/, 'the counts of the last session are still there');
+    assert.match(await text('trace-stats'), /^No trace captured yet/, 'the counts of the last session are still there');
     await click('[data-trace=calls]');
     assert.ok((await consoles()).length < before.length);
   }

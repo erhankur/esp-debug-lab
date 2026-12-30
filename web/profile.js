@@ -4,7 +4,7 @@
 'use strict';
 const Profile = {};
 {
-  const share = (part, all) => `${(100 * part / all).toFixed(1)} %`;
+  const share = (part, all) => `${(100 * part / all).toFixed(1)}%`;
   const whole = (value) => value.toLocaleString('en');
   const make = (kind, text = '', name = '') => Object.assign(document.createElement(kind), { textContent: text, className: name });
   Object.assign(Profile, { share, whole });

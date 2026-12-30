@@ -128,7 +128,7 @@ class Traffic {
     if (entry.bad || (entry.way === 'out' && entry.result === undefined && entry.done !== entry.size)) this.lose(entry.bad ?? 'partly sent');
     else if (entry.way === 'out') for (const digit of entry.bytes) this.command(parseInt(digit, 16), entry);
     else if (entry.drain) {
-      if (entry.done > 0) this.lose('an answer came that nobody asked for');
+      if (entry.done > 0) this.lose('an answer came without a request');
       else return;
     } else this.receive(entry);
     if (entry.result) this.lose('this call failed');
@@ -522,7 +522,7 @@ class Work {
     if (run && isFence(this.program[0] ?? 0)) {
       // OpenOCD ends each write to memory with a fence.
       if (last?.kind === 'memory') last.items.push(...this.before.splice(0));
-      else this.begin('fence', 'memory', 'make memory writes visible (fence)');
+      else this.begin('fence', 'memory', 'execute fence');
       return undefined;
     }
     if (!transfer) return void (run ? this.begin('program', 'other', 'run the program buffer') : this.begin('other', 'other', 'an empty command'));

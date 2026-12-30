@@ -96,13 +96,13 @@ ${carriers}`;
       const level = (name) => `<b class="${name}">${name.toUpperCase()} ${one[name] ?? '?'}</b>`;
       const state = one.state ?? 'state not known';
       box.querySelector('#probe').innerHTML = `<div class="reading"><button data-clock="-1" aria-label="Clock before">−</button><b>Clock ${now + 1}</b><button data-clock="1" aria-label="Clock after">+</button>${level('tms')}${level('tdi')}${level('tdo')}<span>${state}${means ? `, ${escape(means.name)}` : ''}</span></div>
-<dl class="codes"><dt class="tdi">TDI</dt><dd>${means ? escape(means.sent) : 'means nothing in this state'}</dd><dt class="tdo">TDO</dt><dd>${one.tdo === null ? 'not looked at' : means ? escape(means.back) : 'means nothing in this state'}</dd>${source.more?.(now) ?? ''}</dl>`;
+<dl class="codes"><dt class="tdi">TDI</dt><dd>${means ? escape(means.sent) : 'means nothing in this state'}</dd><dt class="tdo">TDO</dt><dd>${one.tdo === null ? 'not sampled' : means ? escape(means.back) : 'means nothing in this state'}</dd>${source.more?.(now) ?? ''}</dl>`;
       const svg = wave().querySelector('svg');
       const step = Number(svg.dataset.step);
       svg.querySelector('.cursor').setAttribute('x', now * step);
       if (now * step < wave().scrollLeft || (now + 1) * step > wave().scrollLeft + wave().clientWidth) wave().scrollLeft = now * step - wave().clientWidth / 2;
       wave().setAttribute('aria-valuenow', now + 1);
-      wave().setAttribute('aria-valuetext', `Clock ${now + 1}, TMS ${one.tms}, TDI ${one.tdi}, TDO ${one.tdo ?? 'not looked at'}, ${state}`);
+      wave().setAttribute('aria-valuetext', `Clock ${now + 1}, TMS ${one.tms}, TDI ${one.tdi}, TDO ${one.tdo ?? 'not sampled'}, ${state}`);
       for (const old of box.querySelectorAll('.cells .on')) old.classList.remove('on');
       for (const place of source.mark(now)) box.querySelector(place)?.classList.add('on');
     }

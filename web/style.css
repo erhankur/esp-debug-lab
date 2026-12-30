@@ -114,12 +114,13 @@ input { font: inherit; color: var(--ink); background: var(--bg); min-height: 44p
 }
 
 /* The start page, the commands and the panes. */
-#start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 28px 7vw; align-items: start; padding-block: clamp(28px, 9vh, 96px) 40px; }
+#start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 28px 7vw; align-items: start; padding-block: clamp(28px, 5vh, 72px) 32px; }
 #start h1 { font-size: clamp(32px, 3.4vw, 50px); line-height: 1.08; letter-spacing: -.03em; margin: 0; }
-#examples { margin-top: 36px; }
+.intro > p { margin: 12px 0 0; color: var(--soft); font-size: 17px; line-height: 1.5; }
+#examples { margin-top: 24px; }
 #examples h2 { font-size: 22px; margin: 0; }
 #examples p { margin: 6px 0 10px; color: var(--soft); font-size: 15px; }
-#examples button { display: block; width: calc(100% + 20px); margin: 0 -10px; padding: 12px 10px; text-align: left; background: none; border: 0; border-top: 1px solid var(--hair); border-radius: 0; }
+#examples button { display: block; width: calc(100% + 20px); margin: 0 -10px; padding: 9px 10px; text-align: left; background: none; border: 0; border-top: 1px solid var(--hair); border-radius: 0; }
 #examples button:hover:not(:disabled) { background: var(--tint); }
 #examples :is(b, small) { display: block; }
 #examples b { color: var(--pen); font-size: 17px; }
@@ -133,6 +134,7 @@ input { font: inherit; color: var(--ink); background: var(--bg); min-height: 44p
 #begin .file { margin-top: 24px; background: none; color: var(--pen); border: 2px solid var(--pen); }
 #begin .file:hover { background: var(--tint); }
 #begin p { margin: 8px 0 0; color: var(--soft); font-size: 15px; }
+#begin p b { color: var(--ink); font-weight: 600; }
 .opens { margin: 10px 0 0; padding: 0; list-style: none; color: var(--soft); font-size: 15px; line-height: 1.7; }
 .opens b { color: var(--ink); font-weight: 600; }
 .boards button { display: block; width: 100%; margin-top: 10px; text-align: left; }

@@ -193,9 +193,9 @@ test('the close view stays inside the heap', () => {
 test('the words on holes tell fragments from the largest free piece', () => {
   const of = (...pieces) => HeapView.holes({ blocks: [{ size: 50 }, ...pieces.map((size) => ({ size, free: true }))] });
   assert.match(of().text, /Nothing is free/);
-  assert.match(of(500).text, /in one piece/);
-  assert.match(of(100, 600, 300).text, /^40 % .* in 2 smaller holes .* one piece of 600 bytes/);
-  assert.match(of(1, 9000).text, /^Less than 1 % .* in one smaller hole/);
+  assert.match(of(500).text, /^Not fragmented/);
+  assert.match(of(100, 600, 300).text, /^40% .* in 2 smaller blocks .* largest free block has 600 bytes/);
+  assert.match(of(1, 9000).text, /^Less than 1% .* in one smaller block/);
 });
 
 test('a core dump that ends a heap too early shows the blocks to look at first', () => {

@@ -34,7 +34,7 @@ const TraceStats = {};
   // The instructions that `esp-riscv-trace decode` wrote, one window per core. Each ends where the
   // trace ended or the app faulted, and the earlier ones are only counted by the decoder.
   TraceStats.analyze = (code) => {
-    if (typeof code !== 'string' || code.trim() === '') return { windows: [], problem: 'Nothing was traced yet.' };
+    if (typeof code !== 'string' || code.trim() === '') return { windows: [], problem: 'No trace captured yet.' };
     const lines = code.split('\n');
     const windows = [];
     let core = null;
@@ -118,7 +118,7 @@ const TraceStats = {};
   };
 
   const make = (kind, text = '', name = '') => Object.assign(document.createElement(kind), { textContent: text, className: name });
-  const percent = (taken, notTaken) => (taken + notTaken > 0 ? `${Math.round(100 * taken / (taken + notTaken))} %` : '–');
+  const percent = (taken, notTaken) => (taken + notTaken > 0 ? `${Math.round(100 * taken / (taken + notTaken))}%` : '–');
   const count = (number0, word) => `${whole(number0)} ${word}${number0 === 1 ? '' : 's'}`;
   const ends = { end_of_trace: 'the end of the trace', fault: 'a fault' };
 

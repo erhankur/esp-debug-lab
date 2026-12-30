@@ -90,7 +90,10 @@ const script = (at, read) => `set out stopped; set point {}; halt; if {!(${forei
 // These are entered by an interrupt or a fault and not by a call, so they return to no caller.
 const entered = /^_(vector_table|mtvt_table|(call_)?panic_handler|(tee_)?interrupt_handler)$/;
 
-const middle = (values) => [...values].sort((one, other) => one - other)[values.length >> 1];
+const middle = (values) => {
+  const sorted = values.toSorted((one, other) => one - other);
+  return Math.round((sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2);
+};
 
 // What one call of the function costs, with everything that it calls and that interrupts it.
 function countCalls(esp, address) {

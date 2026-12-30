@@ -25,7 +25,7 @@ function UartConsole({ crash }) {
     drawing = null;
     const pane = $('uart-lines');
     const end = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 30;
-    pane.innerHTML = lines.length === 0 ? `<span class="hint">${document.body.dataset.file ? 'Nothing from a serial port is in this file.' : stop ? 'Nothing came yet. A reset shows whether the port and the speed are right, since the chip then prints how it starts.' : 'Choose a port and press Open port.'}</span>`
+    pane.innerHTML = lines.length === 0 ? `<span class="hint">${document.body.dataset.file ? 'Nothing from a serial port is in this file.' : stop ? 'No output yet. A reset shows whether the port and the speed are right, since the chip then prints how it starts.' : 'Choose a port and press Open port.'}</span>`
       : `${lines.length > tail ? `The last ${tail} of ${lines.length} lines. Save has all of them.\n` : ''}${lines.slice(-tail).map(({ t, text }) => {
         const plain = clean(text);
         return `<time>${clock(t)}</time> <span class="${kind(plain)}">${escape(plain)}</span>`;

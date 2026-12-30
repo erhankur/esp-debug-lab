@@ -54,7 +54,7 @@ const Scans = {};
     const again = !before && items.slice(Math.max(0, index - 50), index).findLast((one) => one.k === 'access' || one.k === 'fetch')?.k === 'fetch';
     const verb = ['nothing new', 'a read', 'a write'][item.k === 'access' ? item.op : 0] ?? 'a reserved operation';
     if (part.name === 'op') return { name, sent: `bit ${bit} of the operation, which is ${verb}`, back: `bit ${bit} of the status${again ? ', which was fetched already' : ' of the access before'}` };
-    if (part.name === 'address') return { name, sent: item.k === 'access' ? `bit ${bit} of the address of ${item.register}` : 'an address that nobody uses', back: `bit ${bit} of the address of the last access` };
+    if (part.name === 'address') return { name, sent: item.k === 'access' ? `bit ${bit} of the address of ${item.register}` : 'an unused address', back: `bit ${bit} of the address of the last access` };
     return {
       name,
       sent: item.k === 'access' && item.write ? `bit ${bit} for ${item.register}${field(item.register)}` : 'data that a read does not use',

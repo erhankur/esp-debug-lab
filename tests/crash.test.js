@@ -68,7 +68,7 @@ test('the answer says what the hardware trace did, and the core dump is folded',
   assert.match(draw({ trace: 'used' }), /and the hardware trace, by/);
   // The tool says itself why it could not use one.
   for (const trace of ['used', 'unused']) assert.doesNotMatch(draw({ trace }), /would say more|CONFIG/);
-  assert.match(draw({ info: 'Tasks, <1>' }), /<details><summary>Core dump[^<]*<\/summary><pre>Tasks, &lt;1>/);
+  assert.match(draw({ info: 'Tasks, <1>' }), /<details><summary>Output of esp-coredump info<\/summary><pre>Tasks, &lt;1>/);
   assert.doesNotMatch(draw({ info: '' }), /Core dump/);
 });
 
@@ -183,8 +183,11 @@ test('damage of the heap comes before the crash, and names are only text', () =>
   const damage = { kind: 'size', at: 0x40801010, text: '<i>long</i>', block: { address: 0x40801000, size: 16, name: 's_<b>x</b>', owner: null } };
   const by = { calls: ['strcpy()', 'copy() at main/a.c:2'], source: { file: 'main/a.c', line: 2, from: 1, lines: ['{', 'a<b;'] }, core: 0, task: '<u>t</u>' };
   const draw = (more, live) => Crash.draw({ from: 'chip', tool: 'esp-coredump', text: 'Crash: abort', damage, ...more }, live);
-  assert.match(draw({}, true), /behind <code>s_&lt;b>x.*16 bytes at 0x40801000.*&lt;i>long.*data-writer="heap".*The app crashed/s);
+  assert.match(draw({}, true), /header after <code>s_&lt;b>x.*16 bytes at 0x40801000.*&lt;i>long.*data-writer="heap".*<summary>abort</s);
   assert.doesNotMatch(draw({}), /<button data-(writer|heap)/, 'a saved crash has no chip to search on');
+  const head = (at) => draw({ damage: { ...damage, kind: 'head', at } });
+  assert.match(head(damage.block.address), /The leading guard of/);
+  assert.match(head(damage.block.address + 4), /The size that the heap keeps in front of/, 'an intact guard is blamed');
   const found = draw({ by }, true);
   assert.match(found, /Corrupting write by copy\(\) at main\/a\.c:2.*task &lt;u>t.*<mark> +2 +a&lt;b;<\/mark>.*Show the block/s);
   assert.doesNotMatch(found, /<[iu]>/);
@@ -245,17 +248,17 @@ test('the heap of a core dump file is a hint, and a crash in the heap says when 
   const draw = (heap, text = 'Crash: assert failed: tlsf_free (block already marked as free)') => Crash.draw({ from: 'file', tool: 'esp-coredump', text, ...(heap && { heap }) });
   const block = { address: 0x40801000, size: 16, owner: 's_<b>x</b>', global: true, used: true, text: '<i>' };
   const broken = { broken: 'proved', at: 0x40801010, before: [{ ...block, owner: null, global: false, used: false, text: null }, block], next: 'other', lost: ['radio'] };
-  assert.match(draw(broken), />Confirmed<.*Heap corruption detected.*behind 0x40801010.*the task radio is there.*<li>a block without a known owner.*<li><mark>Primary suspect<\/mark> <code>s_&lt;b>x.*used up to its end.*no proof/s);
+  assert.match(draw(broken), />Confirmed<.*Heap corruption detected.*after 0x40801010.*the task radio is there.*<li>a block without a known owner.*<li><mark>Primary suspect<\/mark> <code>s_&lt;b>x.*used up to its end.*no proof/s);
   assert.doesNotMatch(draw(broken), /<[bi]>/);
   assert.match(draw({ ...broken, broken: 'likely' }), />Likely<.*Heap corruption detected.*old pointer/s);
-  assert.match(draw({ ...broken, broken: 'stopped', lost: [] }), />Likely<.*Heap corruption detected.*crashed in <code>malloc.*behind 0x40801010.*Primary suspect/s);
+  assert.match(draw({ ...broken, broken: 'stopped', lost: [] }), />Likely<.*Heap corruption detected.*crashed in <code>malloc.*after 0x40801010.*Primary suspect/s);
   assert.match(draw({ ...broken, broken: 'freed' }), />Likely<.*used after it was freed.*begins at 0x40801014.*<code>other<\/code> still points there/s);
   assert.match(Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: { ...broken, broken: 'twice', next: null } }, true), /freed twice.*0x40801014 was freed again.*>Identify previous deallocation/s);
   const live = (more) => Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: broken, ...more }, true);
   assert.doesNotMatch(draw(broken), /data-writer/, 'a saved session has no core dump file to search with');
   assert.match(Crash.draw({ from: 'file', tool: 'esp-coredump', text: 'Crash: abort', heap: broken }, 'board'), />Connect a board and identify.*needs a board with the same build/s);
   assert.match(live(), /data-writer="heap"[^>]*>Identify write origin.*This resets the target/s);
-  assert.match(live({ by: { calls: ['copy() at main/a.c:2'], source: null, core: 0, task: 'one' } }), /^(?!.*data-writer|.*Likely).*>Confirmed<.*hardware watchpoint captured the corrupting write.*Corrupting write by copy\(\) at main\/a\.c:2.*Primary suspect/s);
+  assert.match(live({ by: { calls: ['copy() at main/a.c:2'], source: null, core: 0, task: 'one' } }), /^(?!.*data-writer|.*Likely).*>Confirmed<.*Corrupting write by copy\(\) at main\/a\.c:2.*Captured by a hardware watchpoint.*Primary suspect/s);
   const whole = { broken: null, at: null, before: [], next: null, lost: [] };
   assert.match(draw(whole), /freed twice/);
   assert.match(draw(whole, 'Crash: assert failed: multi_heap_free multi_heap_poisoning.c:277 (head != NULL)'), /^(?!.*freed twice).*no block in use begins/s);

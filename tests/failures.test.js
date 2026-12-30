@@ -56,7 +56,7 @@ test('a system bus that was still busy is a failed step', () => {
   const access = (op, address, data) => ({ op, address, data });
   const { steps, first } = look([[access(2, 56, 2 << 17), access(2, 57, 0x4000), access(2, 60, 5), access(1, 56, 0x00400000), access(0, 0, 0)]], { failed: true });
   assert.equal(steps.length, 1);
-  assert.match(steps[0], /too fast/);
+  assert.match(steps[0], /busy, the target was not ready/);
   assert.notEqual(first, null);
 });
 

@@ -111,7 +111,7 @@ const SessionFile = {};
     // Files from before 30 December 2026 have other names for these steps, and two recordings are compared by them.
     for (const it of groups) it.text = renamed[it.text] ?? it.text;
   }
-  const renamed = { __proto__: null, 'ask the hart to halt': 'request hart halt', 'ask the hart to run': 'request hart resume', 'ask whether the hart runs': 'read hart state' };
+  const renamed = { __proto__: null, 'ask the hart to halt': 'request hart halt', 'ask the hart to run': 'request hart resume', 'ask whether the hart runs': 'read hart state', 'make memory writes visible (fence)': 'execute fence' };
 
   const isSize = (one) => isCount(one) && one > 0;
   const deepest = 1000; // The flame graph goes down call by call.

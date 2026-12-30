@@ -10,7 +10,7 @@ const Hotspots = {};
     quiet: 'Was not called while ESP Debug Lab waited',
     slow: 'One call takes longer than 3 s, or never returns',
     stopped: 'The target stopped before the call was over',
-    cleared: 'The counters were cleared or ran full',
+    cleared: 'The counters were cleared or saturated',
   };
 
   // The list with a new count of one function. Only the suspicion stays from an older one, since old
@@ -27,7 +27,7 @@ const Hotspots = {};
   Hotspots.draw = (place, list, open) => {
     const table = make('table', '', 'hot spots');
     const head = table.createTHead().insertRow();
-    const columns = [['Function'], ['Line fills', 'number', 'Line fills of the data cache in one call'], ['', ''], ['Min–Max', 'number', 'The line fills of the calls that were counted'], ['Accesses', 'number', 'Accesses to the data cache in one call'], ['Candidate score', 'number', 'How well the time in this function goes with the misses of the samples, from 0 to 100']];
+    const columns = [['Function'], ['Line fills', 'number', 'Line fills of the data cache in one call'], ['', ''], ['Min–Max', 'number', 'The line fills of the calls that were counted'], ['Accesses', 'number', 'Accesses to the data cache in one call'], ['Score', 'number', 'How well the time in this function goes with the misses of the samples, from 0 to 100']];
     for (const [text, name = '', title = ''] of columns) head.append(Object.assign(make('th', text, name), { title }));
     const body = table.createTBody();
     const most = Math.max(1, ...list.map((one) => one.fills?.middle ?? 0));
@@ -43,7 +43,7 @@ const Hotspots = {};
       if (fills) {
         const bar = make('span', '', 'bar-of');
         bar.style.width = `${100 * fills.middle / most}%`;
-        row.append(make('td', whole(fills.middle), 'number'), make('td'), make('td', `${whole(fills.least)} to ${whole(fills.most)}`, 'number'), make('td', whole(reads.middle), 'number'));
+        row.append(make('td', whole(fills.middle), 'number'), make('td'), make('td', `${whole(fills.least)}–${whole(fills.most)}`, 'number'), make('td', whole(reads.middle), 'number'));
         row.cells[2].append(bar);
       } else row.append(Object.assign(make('td', reasons[why ?? 'waiting'], 'why'), { colSpan: 4 }));
       row.append(make('td', score === undefined ? '–' : String(Math.round(100 * score)), 'number'));

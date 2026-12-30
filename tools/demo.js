@@ -222,7 +222,7 @@ drive(server, 'demo', async ({ send, run, press, size, visit, until }) => {
       await quiet(one('#close'));
       await size(1000, 860);
       await load(sample('heap-crash.zip'));
-      for (const [words, name] of [['Confirmed Heap corruption', 'heap-damage'], ['Queues, semaphores', 'objects'], ['Task stack usage', 'stacks']]) {
+      for (const [words, name] of [['Confirmed Heap corruption', 'heap-damage'], ['FreeRTOS objects', 'objects'], ['Task stack usage', 'stacks']]) {
         const part = row('#crash details.reason', `/^${words}/`);
         await run(`(() => { ${part}.open = true; ${part}.scrollIntoView(); ${part}.id = 'demo-${name}'; })()`);
         await still(name, `#demo-${name}`);

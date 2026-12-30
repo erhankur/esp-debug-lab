@@ -23,7 +23,7 @@ function EspConsole({ send, open }) {
       one.hidden = !one.textContent.toLowerCase().includes(wanted);
       hits += !one.hidden;
     }
-    $('nothing').textContent = lines.length === 0 ? 'Nothing was sent yet.' : 'No command and no answer has this text.';
+    $('nothing').textContent = lines.length === 0 ? 'No command sent yet.' : 'No command and no answer has this text.';
     $('nothing').hidden = hits > 0 || $('said').hidden;
   }
 
@@ -88,7 +88,7 @@ function EspConsole({ send, open }) {
     const end = $('log').scrollHeight - $('log').scrollTop - $('log').clientHeight < 30;
     const last = printed.slice(-tail);
     const mark = marked === null ? -1 : last.lastIndexOf(marked);
-    $('log').innerHTML = printed.length === 0 ? 'OpenOCD has printed nothing yet.'
+    $('log').innerHTML = printed.length === 0 ? 'No OpenOCD output yet.'
       : `${printed.length > tail ? `The last ${tail} of ${printed.length} lines. Save log has all of them.\n` : ''}${last.map((one, at) => (at === mark ? `<mark>${colour(one)}</mark>` : colour(one))).join('\n')}`;
     // Whoever reads further up stays there.
     if (end) $('log').scrollTop = $('log').scrollHeight;

@@ -82,6 +82,6 @@ test('mutexes, semaphores, event groups and held spinlocks are told apart', () =
   assert.deepEqual([objects[0].holder.task, objects[0].recursive, objects[0].times, objects[3].core], ['two', true, 2, 1]);
   assert.deepEqual([objects[2].name, objects[2].bits, objects[2].receivers[0].bits, objects[2].receivers[0].all], ['s_bits', 9, 3, true]);
   const page = Crash.draw({ from: 'halt', tool: 'x', left: 0, objects });
-  assert.match(page, /Event group, bits set 0, 3.*all of the bits 0, 1 in .*work.*\. Still missing 1.*Recursive mutex, held 2 times.*two<\/span> holds it.*Spinlock, held by core 1.*1 more that no task waits for or holds.*count 2 of 5/s);
+  assert.match(page, /Event group, bits set 0, 3.*all of the bits 0, 1 in .*work.*\. Still missing 1.*Recursive mutex, held 2 times.*two<\/span> holds it.*Spinlock, held by core 1.*1 idle object<.*count 2 of 5/s);
   assert.equal(Crash.draw({ from: 'halt', tool: 'x', left: 0 }).includes('Queues'), false);
 });

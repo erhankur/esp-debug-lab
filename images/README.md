@@ -8,7 +8,7 @@ All of them come from the real page. The [README](../README.md) lists every feat
 
 ![The line that wrote past the end of a block, its calls, and the blocks before the damage](heap-damage.png)
 
-### Queues, semaphores, mutexes and event groups
+### FreeRTOS objects
 
 ![A full queue, a mutex that one task holds, and the tasks that wait](objects.png)
 
@@ -22,7 +22,7 @@ All of them come from the real page. The [README](../README.md) lists every feat
 
 ![The depth of a queue and the lost samples over time](variables.png)
 
-### Write tracking
+### Write watchpoint
 
 ![The line that counted the first lost sample, and its calls](changes.png)
 
@@ -48,7 +48,7 @@ All of them come from the real page. The [README](../README.md) lists every feat
 
 ### Misses
 
-![Accesses, misses and the miss ratio of each cache](cache.png)
+![Accesses, misses and the miss rate of each cache](cache.png)
 
 ### Functions that miss the cache
 

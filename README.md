@@ -67,7 +67,7 @@ One is the crash of the second picture above, from its core dump. The others ope
 | --- | --- |
 | Timeline and Transaction log | eleven debugger commands, such as a halt and a single step, down to the bits on the wire |
 | Memory, Live variables | a queue that fills up and loses 187 samples |
-| Memory, Write tracking | the line that counts the first lost sample, and its calls |
+| Memory, Write watchpoint | the line that counts the first lost sample, and its calls |
 | Memory, Heap | the blocks of the heap at that moment, who owns them and what they hold |
 | Instruction trace | the last calls and instructions, the source hotspots and a flame graph |
 | Cache monitor | the misses of the app, and in Hotspots the function `busy_app`, which has the most line fills |
@@ -122,7 +122,7 @@ If you have the OpenOCD branch, build it and start the server with `ESP_OPENOCD=
 
 | Feature | Chips | Also needs |
 | --- | --- | --- |
-| Live variables, write tracking | all RISC-V | |
+| Live variables, write watchpoint | all RISC-V | |
 | Crash explanation, heap, deadlocks, stacks | all RISC-V | ESP-IDF with `esp-coredump` 1.18 or newer |
 | Instruction trace, profile | all RISC-V except ESP32-C2 and ESP32-C3 | `esp-riscv-trace` 0.4.0 or newer, and an app built with `CONFIG_ESP_RISCV_TRACE_ENABLE` and `CONFIG_ESP_RISCV_TRACE_OPENOCD` |
 | Cache monitor | ESP32-C5, ESP32-P4 | |
@@ -133,7 +133,7 @@ Tested on the ESP32-C5, ESP32-P4 and ESP32-S31. Xtensa chips are not supported y
 ## Good to know
 
 - Live variables and the cache monitor do not halt your app. The other tools halt it for short moments, which changes its timing.
-- A saved session can hold memory of the chip and what your app printed, such as passwords. Look before you share it.
+- A saved session can hold memory of the chip and what your app printed, such as passwords. Review it before sharing.
 
 ## License
 

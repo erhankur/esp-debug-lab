@@ -78,7 +78,7 @@ test('what cannot be known stays marked with its reason', () => {
   assert.equal(pins.entries.at(-1).lost, 'a reserved command');
   assert.equal(accesses(open('early-start')).length, 1, 'a reset gives the place back');
   const drains = open('write-only-drain').entries.filter((one) => one.drain);
-  assert.deepEqual(drains.map((one) => one.lost ?? null), [null, null, 'an answer came that nobody asked for']);
+  assert.deepEqual(drains.map((one) => one.lost ?? null), [null, null, 'an answer came without a request']);
   const bare = open('metadata-only');
   assert.ok(bare.entries.every((one) => one.bytes === '' && one.lost === 'the file has no bytes'));
   assert.match(bare.file.warnings[0], /no bytes/);

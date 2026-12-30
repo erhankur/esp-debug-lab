@@ -78,8 +78,8 @@ test('each window counts by itself, and names its core only when the text does',
 });
 
 test('nothing to count says why, and never counts zeros', () => {
-  assert.match(TraceStats.analyze(undefined).problem, /Nothing was traced/);
-  assert.match(TraceStats.analyze('').problem, /Nothing was traced/);
+  assert.match(TraceStats.analyze(undefined).problem, /No trace captured/);
+  assert.match(TraceStats.analyze('').problem, /No trace captured/);
   assert.match(TraceStats.analyze('The trace could not be read. No module named esp_riscv_trace').problem, /did not write instructions/);
   assert.match(TraceStats.analyze('# window            instructions=0  omitted=0  ends_at=end_of_trace\n# summary  instructions=0').problem, /no instructions/);
   assert.deepEqual(TraceStats.analyze('').windows, []);
