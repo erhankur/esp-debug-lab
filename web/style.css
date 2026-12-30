@@ -606,6 +606,8 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 [data-file] :is(#send, #uart .line) { display: none; }
 #keep summary { min-height: 28px; padding: 1px 10px; font-size: 14px; }
 #keep .sheet { font-size: 14px; }
+/* On a narrow page the button can stand anywhere in the line, so the sheet keeps to the page. */
+@media (max-width: 760px) { #keep { position: static; } #keep .sheet { top: auto; left: 20px; margin-top: 6px; } }
 #trace-on, #cache-on, #live-on { color: var(--good); font-size: 13px; }
 /* The buttons that work in a tab stand in a row of their own above what they show, and stay in sight. */
 .esp .head { position: sticky; top: 0; left: 0; z-index: 2; background: var(--bg); }

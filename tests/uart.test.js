@@ -87,7 +87,9 @@ test('a port is read as long as somebody listens', async () => {
 test('the newest page gets the port, and a page that does not read holds nothing up', async () => {
   const stop = new AbortController();
   const answers = await Promise.all([1, 2, 3].map(() => ask('listen', { port: 'cu.usbtest', speed: 115200 }, { signal: stop.signal })));
-  assert.deepEqual(answers.map((one) => one.status), [400, 400, 200]);
+  // One that comes too late is refused, and one that had the port already loses it.
+  for (const one of answers.slice(0, 2)) assert.match(await one.text(), /Another page listens to this port now/);
+  assert.equal(answers[2].status, 200);
   // Far more than the connection takes. The pipe stays full, as nobody reads the text.
   const much = Buffer.alloc(8192, 'x');
   let taken = 0;

@@ -1,4 +1,4 @@
-# Puts the page on github.io. It opens files there, and a board needs the local server.
+# Runs the tests, and puts the page on github.io if they pass. It opens files there, and a board needs the local server.
 name: Pages
 on:
   push:
@@ -11,7 +11,20 @@ permissions:
 concurrency:
   group: pages
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y binutils-riscv64-unknown-elf
+      - run: node --test tests/*.test.js
+      - run: for name in captures esp variables recent; do node tests/browser-$name.js || exit 1; done
+        env:
+          CHROME: /usr/bin/google-chrome
   deploy:
+    needs: test
     runs-on: ubuntu-latest
     environment:
       name: github-pages

@@ -218,15 +218,15 @@ test('a static variable is found by its function or its file, and never guessed'
   const { mkdtemp, writeFile, rm } = require('node:fs/promises');
   const folder = await mkdtemp(require('node:path').join(require('node:os').tmpdir(), 'names-'));
   t.after(() => rm(folder, { recursive: true }));
-  const [compiler, tools] = [require('node:util').promisify(require('node:child_process').execFile), require('../server/crash.js').tools()];
+  const compiler = require('node:util').promisify(require('node:child_process').execFile);
   const file = (name) => require('node:path').join(folder, name);
   await writeFile(file('one.c'), 'static int s_x; static struct { int a, b; } s_y; static struct { int a, null; } s_nullable; static int m; void tick(void) { static int n; static struct { int a, b; } sum; n++; sum.b += n; s_x++; s_y.b++; s_nullable.null++; } void tock(void) { static int n; n--; { static int m; m++; } } void most(void) { m++; }');
   await writeFile(file('two.c'), 'static int s_x; int s_y; void tick(void); void tock(void); void most(void); void _start(void) { s_x++; s_y++; tick(); tock(); most(); }');
   try {
-    await compiler('riscv32-esp-elf-gcc', ['-g', '-O1', '-nostdlib', '-Wl,--section-start=.dram0.bss=0x40801000', '-o', file('a.elf'), file('one.c'), file('two.c')], tools);
+    await compiler('riscv32-esp-elf-gcc', ['-g', '-O1', '-nostdlib', '-Wl,--section-start=.dram0.bss=0x40801000', '-o', file('a.elf'), file('one.c'), file('two.c')], require('../server/crash.js').tools());
   } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    return t.skip('The compiler of ESP-IDF is not here.');
+    if (error.code !== 'ENOENT' && error.status !== 400) throw error;
+    return t.skip('The tools of ESP-IDF are not here.');
   }
   const symbols = await require('../server/program.js').readSymbols(file('a.elf'));
   const look = async (name) => (await withNames(file('a.elf'), symbols, [name])).find((one) => one.name === name)?.address;

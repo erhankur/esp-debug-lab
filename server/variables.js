@@ -75,7 +75,10 @@ function only(symbols, name) {
 }
 
 async function askTypes(elf, asked) {
-  const output = await run({ python: 'riscv32-esp-elf-gdb', env: tools().env }, ['-nx', '-batch', '-iex', 'set auto-load off', '-ex', `python import json; asked = json.loads(${JSON.stringify(JSON.stringify(asked))})`, '-x', path.join(__dirname, 'fields.py'), elf], { task: 'read the types', name: 'debugger' });
+  const output = await run({ python: 'riscv32-esp-elf-gdb', env: tools().env }, ['-nx', '-batch', '-iex', 'set auto-load off', '-ex', `python import json; asked = json.loads(${JSON.stringify(JSON.stringify(asked))})`, '-x', path.join(__dirname, 'fields.py'), elf], { task: 'read the types', name: 'debugger' }).catch((error) => {
+    // The one of ESP-IDF still starts without this library, but then it knows no Python.
+    throw /Undefined command/.test(error.message) ? new Error('The debugger of ESP-IDF runs without Python here, so it cannot read the types. Install the shared library of the Python that ESP-IDF uses, such as libpython3.12.') : error;
+  });
   const line = output.split('\n').find((one) => one.startsWith('FIELDS '));
   if (!line) throw new Error('The debugger of ESP-IDF could not read the types in this ELF file.');
   return JSON.parse(line.slice(7));
