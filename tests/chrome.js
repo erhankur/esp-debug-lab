@@ -94,7 +94,16 @@ module.exports = (server, name, checks) => start().then(async (page) => {
 }).finally(() => {
   server.close();
   server.closeAllConnections();
-  chrome.once('exit', () => fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  // Parts of Chrome can still write for a moment, so what they add is removed again. The retries of rmSync in Node 22 do not do that.
+  const clean = (tries) => {
+    try {
+      fs.rmSync(profile, { recursive: true, force: true });
+    } catch (error) {
+      if (tries === 0) throw error;
+      setTimeout(clean, 200, tries - 1);
+    }
+  };
+  chrome.once('exit', () => clean(25));
   chrome.kill();
   // The updater that Chrome can start keeps this open for minutes, and Node would wait for it.
   chrome.stderr.destroy();
