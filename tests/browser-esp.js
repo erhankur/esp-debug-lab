@@ -590,7 +590,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
       assert.equal(await run('(({ left, right }) => left >= 0 && right <= innerWidth)(document.querySelector("#keep .sheet").getBoundingClientRect())'), true, `the sheet for saving is cut off at ${width}`);
     }
     await size(1440);
-    await until('/recordings, the telnet console/.test(document.getElementById("keep-what").textContent)', 'the page does not say what it saves');
+    await until('/recordings, the command console/.test(document.getElementById("keep-what").textContent)', 'the page does not say what it saves');
     await shoot('esp-save', false);
     for (const view of ['uart', 'log', 'said']) await click(`[data-view="${view}"]`);
     for (const view of ['hot', 'flame', 'stats', 'calls']) await click(`[data-trace=${view}]`);

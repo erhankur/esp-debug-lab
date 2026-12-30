@@ -247,7 +247,7 @@ class Esp extends OpenOcd {
     if (this.lines.length > 200000) this.lines.splice(0, 100000);
   }
 
-  // The OpenOCD console shows what OpenOCD would print without this page. What the page asks for
+  // The OpenOCD log shows what OpenOCD would print without this page. What the page asks for
   // itself stays out, but not a warning or an error.
   isShown(text) {
     // The search for hotspots waits for a function that may never be called, so this is no error.

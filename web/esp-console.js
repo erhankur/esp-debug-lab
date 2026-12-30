@@ -1,6 +1,6 @@
-// The panel under the traffic. The telnet console has what goes over the command port, so every
+// The panel under the traffic. The command console has what goes over the command port, so every
 // command, typed or sent by a button, with its answer. It leads from a command to its transfers.
-// The OpenOCD console has what OpenOCD prints in its own terminal, debug lines included.
+// The OpenOCD log has what OpenOCD prints in its own terminal, debug lines included.
 'use strict';
 function EspConsole({ send, open }) {
   const $ = (id) => document.getElementById(id);

@@ -32,7 +32,7 @@ const SessionFile = {};
   const changesParts = ['name', 'size', 'rows', 'by'];
   const cacheParts = ['target', 'own', 'units', 'caches', 'samples'];
 
-  // `lines` are the commands of the telnet console. Each names its recording, or null if the
+  // `lines` are the commands of the command console. Each names its recording, or null if the
   // page has let that go.
   SessionFile.pack = ({ about, recordings, lines, log, uart, crash, trace, profile, cache, spots, variables, heap, changes }) => {
     const places = recordings.map(({ command }, index) => `traffic/${String(index + 1).padStart(3, '0')}-${command.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30)}.json`);

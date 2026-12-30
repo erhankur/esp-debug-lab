@@ -6,6 +6,9 @@
 
 **[Try it in your browser](#without-a-board)** with a recorded session. No board needed.
 
+- Everything runs on your own computer. No account, no cloud and no npm packages.
+- Tested on the ESP32-C5, ESP32-P4 and ESP32-S31, with macOS. Linux should work too. Xtensa chips such as the ESP32 and ESP32-S3 are not supported yet.
+
 ### Find out why it crashed
 
 ![A crash on a connected board, the damaged heap, the block with the text that was too long, and the line that wrote it](images/crash.gif)
@@ -18,37 +21,39 @@ More in the [pictures of the other features](images/README.md).
 
 - **Explain a crash**: the reason, the source line, the calls that led there, and the code and registers of each task.
 - **See how sure each finding is**: confirmed, likely or estimated, and why.
-- **Analyse a crash from the field, without a board**: from a core dump file, or from a UART log with the registers and the stack.
+- **Analyze a crash from the field, without a board**: from a core dump file, or from a UART log with the registers and the stack.
 - **Analyze heap corruption**: a block written past its end, used after it was freed or freed twice, and in many cases the line that did it.
 - **Find a deadlock**: which task waits for which mutex, who holds it, and the line where it waits. Also on a chip that you halt by hand.
 - **Find who overwrote a task (TCB) or a return address on the stack**: what was damaged, and the line that wrote it.
-- **Continue from a core dump on a board** with the same build, to find the line that did the damage.
+- **Go from a field core dump to the line that did the damage**: run the same build on your own board, and a hardware watchpoint catches the write when it happens again.
 - **See the stack of each task**: how much was never used, which one is full, and a function that calls itself without end.
 - **See the queues, semaphores, mutexes and event groups**: how full they are, what is in them, who holds them and which task waits. From a core dump file or a halted chip.
 
 **Look into the running app**
 
-- **Watch variables live** while the app runs: global and static ones, also those inside a function, and fields of a struct.
-- **Track the writes to a variable**, or halt when it becomes a certain value.
-- **See the heap**: every block, what it holds and who points to it.
-- **Trace instructions**: the last calls and instructions before a stop or a crash.
+- **Watch variables live**, without halting the app: global and static variables, static ones inside a function (`fn::count`), struct fields and array elements.
+- **Track the writes to a variable** with a hardware watchpoint: the lines that write it and their calls. Or halt when it becomes a certain value.
+- **See the heap**: a map of every block, what it holds, the task or variable that leads to it, blocks that nothing points to, and how fragmented the heap is.
+- **Trace instructions** with the trace hardware of the chip: the last calls and instructions before a stop or a crash, even if the stack is damaged.
 - **Profile a running app**: source hotspots and a flame graph, which can be saved for speedscope.
-- **Monitor the cache**: accesses and misses, live, and the functions with the most line fills.
+- **Monitor the cache**: accesses and misses, live and without halting the app, and the functions with the most line fills.
 
-**Look inside the debugger**
+**Debug the debugger**
 
 - **USB traffic**: every transfer that OpenOCD sends (TX) and that the chip's USB-Serial-JTAG answers (RX), on a timeline.
-- **JTAG commands**: each scan of a command, the debug registers it reads or writes, and what their fields and error codes mean.
+- **JTAG commands**: each scan of a command, the debug registers it reads or writes, what their fields and error codes mean, and the instructions that OpenOCD runs on the chip.
 - **JTAG signals**: TCK, TMS, TDI and TDO, bit by bit.
-- **Timing**: where the time of a command went, and two commands side by side.
+- **Timing**: where the time of a command went.
+- **Compare two commands** step by step: the first difference, and how much longer one took.
 - **Diagnostics**: failed commands and OpenOCD errors in plain words, with possible causes. Your `sdkconfig` makes them more exact.
 
 **Debug as usual**
 
 - **Control**: halt, step, resume, reset, hardware and software breakpoints.
 - **Code**: source and assembly at the place where the chip stands.
+- **Check of the ELF file**: a warning if it is not from the app on the chip.
 - **Registers and memory**: read any register, read and write memory by address or by name.
-- **Consoles**: OpenOCD's telnet console, its log, and the UART of the app.
+- **Consoles**: the commands sent to OpenOCD with their answers, its log, and the UART of the app.
 
 **Keep and share**
 
@@ -66,7 +71,7 @@ Two show the crash of the second picture above, once live with a watchpoint and 
 | Look at | What you see |
 | --- | --- |
 | Timeline and Transaction log | eleven debugger commands, such as a halt and a single step, down to the bits on the wire |
-| Memory, Live variables | a queue that fills up and loses 187 samples |
+| Memory, Recorded variables | a queue that fills up and loses 187 samples |
 | Memory, Write watchpoint | the line that counts the first lost sample, and its calls |
 | Memory, Heap | the blocks of the heap at that moment, who owns them and what they hold |
 | Instruction trace | the last calls and instructions, the source hotspots and a flame graph |
@@ -92,8 +97,9 @@ A crash also needs the ELF file of the same build and an installed ESP-IDF. A co
 
 A live session needs a small server on your own computer. The page on github.io only opens files.
 
-1. Install [Node](https://nodejs.org) 22 or newer and Espressif's OpenOCD, on macOS or Linux.
-2. Get ESP Debug Lab and start it.
+1. Install [Node](https://nodejs.org) 22 or newer, on macOS or Linux.
+2. Open a terminal where ESP-IDF is active, so that `idf.py` works. ESP Debug Lab uses its tools to read your ELF file.
+3. Install Espressif's OpenOCD, get ESP Debug Lab and start it.
 
    ```sh
    pip install openocd-esp32
@@ -102,8 +108,8 @@ A live session needs a small server on your own computer. The page on github.io 
    node server/server.js
    ```
 
-3. Open the link that it prints. It has a key, so that no other page can use your board.
-4. Plug in the board, press **Connect a board** and add the ELF file of your app.
+4. Open the link that it prints. It has a key, so that no other page can use your board.
+5. Plug in the board, press **Connect a board** and add the ELF file of your app.
 
 The board needs a USB port that leads to the chip's own USB/JTAG, or an ESP USB Bridge.
 
@@ -126,9 +132,7 @@ If you have the OpenOCD branch, build it and start the server with `ESP_OPENOCD=
 | Crash explanation, heap, deadlocks, stacks | all RISC-V | ESP-IDF with `esp-coredump` 1.18 or newer |
 | Instruction trace, profile | all RISC-V except ESP32-C2 and ESP32-C3 | `esp-riscv-trace` 0.4.0 or newer, and an app built with `CONFIG_ESP_RISCV_TRACE_ENABLE` and `CONFIG_ESP_RISCV_TRACE_OPENOCD` |
 | Cache monitor | ESP32-C5, ESP32-P4 | |
-| Functions that miss the cache | ESP32-C5 | the same as for a trace |
-
-Tested on the ESP32-C5, ESP32-P4 and ESP32-S31. Xtensa chips are not supported yet.
+| Cache hotspots | ESP32-C5 | the same as for a trace |
 
 ## Good to know
 

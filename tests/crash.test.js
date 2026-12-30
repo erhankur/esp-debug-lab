@@ -248,7 +248,7 @@ test('the heap of a core dump file is a hint, and a crash in the heap says when 
   const draw = (heap, text = 'Crash: assert failed: tlsf_free (block already marked as free)', tasks = []) => Crash.draw({ from: 'file', tool: 'esp-coredump', text, tasks, ...(heap && { heap }) });
   const block = { address: 0x40801000, size: 16, owner: 's_<b>x</b>', global: true, used: true, text: '<i>' };
   const broken = { broken: 'proved', at: 0x40801010, before: [{ ...block, owner: null, global: false, used: false, text: null }, block], next: 'other', lost: ['radio'] };
-  assert.match(draw(broken), />Confirmed<.*Heap corruption detected.*after 0x40801010.*the task radio is there.*<li>a block without a known owner.*<li><mark>Primary suspect<\/mark> <code>s_&lt;b>x.*used up to its end.*cannot identify the write/s);
+  assert.match(draw(broken), />Confirmed<.*Heap corruption detected.*after 0x40801010.*the task radio is there.*<li>a heap block without a known owner.*<li><mark>Primary suspect<\/mark> <code>s_&lt;b>x.*used up to its end.*cannot identify the write/s);
   assert.doesNotMatch(draw(broken), /<[bi]>/);
   assert.match(draw({ ...broken, broken: 'likely' }), />Likely<.*Heap corruption detected.*old pointer/s);
   assert.match(draw({ ...broken, broken: 'stopped', lost: [] }), />Likely<.*Heap corruption detected.*invalid heap metadata after 0x40801010, in the heap allocator\..*Primary suspect/s);

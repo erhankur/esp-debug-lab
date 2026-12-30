@@ -109,8 +109,8 @@ function LogView() {
     chosen = -1;
     const last = log.time.at(-1) ?? -1;
     $('log-about').textContent = [log.version ? `OpenOCD ${log.version}` : 'OpenOCD of an unknown version', many(log.lines.length, 'line'), many(log.errors, 'error'), many(log.warnings, 'warning'), ...(last >= 0 ? [clock(last)] : [])].join(', ');
-    $('log-note').textContent = !log.timed ? 'This log has no times and names no commands. OpenOCD writes both from debug level 3 on.'
-      : log.polled ? 'At debug level 4 the log does not show when a command ended, so there is no duration.'
+    $('log-note').textContent = !log.timed ? 'This log has no times and names no commands. OpenOCD writes both from log level 3 on.'
+      : log.polled ? 'At log level 4 the log does not show when a command ended, so there is no duration.'
         : 'The duration runs to the last line before the next command. An error in between is marked, also if something else caused it, such as GDB.';
     $('log-commands').hidden = log.commands.length === 0;
     $('log-search').value = '';

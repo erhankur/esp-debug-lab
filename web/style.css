@@ -313,6 +313,8 @@ i:is(.argument, .temporary, .saved, .special) { color: var(--role); }
 .tabs { justify-content: flex-start; gap: 0 2px; }
 .esp .bar.tabs { align-items: stretch; padding-inline: 8px; flex-wrap: wrap; }
 .tabs button { flex: none; min-height: 40px; padding: 2px 7px 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--soft); font-size: 14px; }
+/* All tabs fit on one line in the narrower JTAG view too. */
+@media (min-width: 761px) and (max-width: 1099px) { .tabs button { padding-inline: 4px; } }
 .tabs button:hover:not(:disabled) { background: none; color: var(--ink); }
 .tabs button:focus-visible { outline-offset: -3px; border-radius: 8px; }
 .tabs button[aria-selected=true] { border-color: var(--pen); color: var(--pen); font-weight: 600; }

@@ -2,7 +2,7 @@
 
 All of them come from the real page. The [README](../README.md) lists every feature. To see most of these on your own screen, open the [samples](../README.md#without-a-board).
 
-## Crash
+## Crash analysis
 
 ### Heap corruption analysis
 
@@ -32,7 +32,7 @@ All of them come from the real page. The [README](../README.md) lists every feat
 
 ## Instruction trace
 
-### Calls
+### Call history
 
 ![The calls that the chip recorded, one below the other](trace.png)
 
@@ -46,15 +46,15 @@ All of them come from the real page. The [README](../README.md) lists every feat
 
 ## Cache monitor
 
-### Misses
+### Counters
 
 ![Accesses, misses and the miss rate of each cache](cache.png)
 
-### Functions that miss the cache
+### Hotspots
 
 ![The misses that one call of each function causes](hotspots.png)
 
-## Problems
+## Diagnostics
 
 ### Why OpenOCD does not connect
 

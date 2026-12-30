@@ -85,11 +85,14 @@ const Crash = {};
   const written = (by, twice) => (by ? `${proves(by) && !twice ? '' : `<h4>${DebugWords.sure(twice ? 'likely' : 'confirmed')}${twice ? 'Previously freed by' : 'Written by'} ${ownCall(by.calls)}</h4>`}<p>${twice ? 'A hardware watchpoint captured how the block was marked as free' : 'Captured by a hardware watchpoint'} ${Crash.where(by)}.</p>${Crash.source(by.source)}<p>Call stack</p><pre>${by.calls.map(DebugWords.escape).join('\n')}</pre>` : '');
 
   const refused = 'The check of ESP-IDF refused to free it.';
+  // The owner is the task or the variable from which the pointers lead to the block.
+  const blockOf = (owner) => (owner ? `a heap block referenced by <code>${DebugWords.escape(owner)}</code>` : 'a heap block without a known owner');
+
   // What the heap says about the crash. Its damage is often older than the crash and from other code. Who
   // did it is only known after the search, so before that the text names the place and what is usual.
   const damaged = ({ kind, at, text, block }, by, live, alone) => {
     const { escape } = DebugWords;
-    const name = !block ? '' : block.name ? `<code>${escape(block.name)}</code>` : block.owner ? `a block of <code>${escape(block.owner)}</code>` : 'a block without a known owner';
+    const name = !block ? '' : block.name ? `<code>${escape(block.name)}</code>` : blockOf(block.owner);
     const size = !block ? '' : block.size === null ? `the address ${hex(block.address)}` : `${block.size.toLocaleString('en')} bytes at ${hex(block.address)}`;
     const wrote = text ? ` The text <code>${escape(text)}</code> goes over it.` : '';
     const twice = kind === 'twice';
@@ -136,7 +139,7 @@ const Crash = {};
     if (!heap) return inHeap ? '<small>The crash is in the heap, but this core dump does not have it. ESP-IDF saves it with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.</small>' : '';
     const { broken, at, before, next, lost } = heap;
     if (!broken) return Crash.freedTwice.test(text) ? `${finding(null, /head != NULL/.test(text) ? 'The app freed an address where no block in use begins.' : 'A block was freed twice.', 'likely', refused)}<p>No other damage was found in the saved blocks. A core dump does not have the free ones. ${/head != NULL/.test(text) ? 'Usually the block was freed before, or the pointer was changed after <code>malloc</code>.' : 'The call stack shows the second free, not the first.'}</p></details>` : '';
-    const nameOf = ({ owner, global }) => (global ? `<code>${escape(owner)}</code>` : owner ? `a block of <code>${escape(owner)}</code>` : 'a block without a known owner');
+    const nameOf = ({ owner, global }) => (global ? `<code>${escape(owner)}</code>` : blockOf(owner));
     if (broken === 'twice' || broken === 'freed') {
       const twice = broken === 'twice';
       return finding(twice ? null : by, twice ? 'A block was freed twice.' : 'A block was used after it was freed', 'likely', twice ? refused : 'The crash is in the allocator, and the core dump has no block in use at that place.', twice ? '' : elsewhere) + written(by, twice)

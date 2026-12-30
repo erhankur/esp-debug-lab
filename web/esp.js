@@ -301,7 +301,7 @@
     if (failed) return `${count(failed, 'USB transfer')} failed. The USB cable or the adapter did not carry ${failed === 1 ? 'it' : 'them'}.`;
     if (sum.lost) return `${count(sum.lost, 'transfer')} could not be decoded, so ESP Debug Lab cannot say whether every step worked. Look at what OpenOCD printed.`;
     if (steps.size === 0) return 'Every step on the cable worked, so the chip did not refuse anything. Look at what OpenOCD printed.';
-    return `${count(steps.size, 'step')} did not work, but OpenOCD went on after ${steps.size === 1 ? 'it' : 'them'}. Look at what OpenOCD printed.`;
+    return `${count(steps.size, 'step')} failed, but other steps followed. Look at what OpenOCD printed.`;
   }
   $('next').addEventListener('click', (event) => {
     const step = event.target.closest('[data-step]')?.dataset.step;
@@ -329,7 +329,6 @@
     if (one.right > list.right) $('history').scrollLeft += one.right - list.right;
     else if (one.left < list.left) $('history').scrollLeft -= list.left - one.left;
   }
-  new ResizeObserver(showPressed).observe($('history'));
   function drawHistory() {
     const every = visible();
     $('history').innerHTML = every.map((one, index) => `<button data-show="${done.indexOf(one)}" aria-pressed="${one === shown}">${index + 1}. ${escape(one.command)} <small>${span(one.time)}${one.kind === 'details' ? ', debug log' : ''}</small></button>`).join('');
@@ -369,7 +368,7 @@
     $('happened').innerHTML = headline('Recording', '', [null, `A USB/JTAG recording of OpenOCD.${file.synthetic ? ' It was generated, and no chip was involved.' : ''}${file.warnings.length ? ` <b class="failed">Not complete</b> ${escape(file.warnings[0])}` : ''}`]);
     const { steps, first } = recording.failures;
     $('next').innerHTML = first !== null ? headline('Look here', '', [null, reason(recording)])
-      : headline('Timing', '', [null, `${escape(verdict(recording))}${steps.size ? ` ${count(steps.size, 'step')} did not work, but OpenOCD went on after ${steps.size === 1 ? 'it' : 'them'}.` : ''}`]);
+      : headline('Timing', '', [null, `${escape(verdict(recording))}${steps.size ? ` ${count(steps.size, 'step')} failed, but other steps followed.` : ''}`]);
     drawButtons();
   }
 
@@ -578,7 +577,7 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
   function failureWords({ failures }, number, { short, usb }) {
     if (failures.first === number) return `<i class="failed">${short}</i> <b class="look">primary suspect</b>`;
     if (usb) return `<i class="failed">${short}</i>`;
-    return `<i class="tried">${short}</i>${failures.ended === 'worked' ? ' <small>OpenOCD went on without it</small>' : ''}`;
+    return `<i class="tried">${short}</i>`;
   }
 
   // What came of a group, in a few words.
@@ -847,8 +846,8 @@ ${cut ? '<p class="slow">These recordings are very long and differ early, so onl
   function spoken(from, to) {
     const { messages, placed, kind, level } = shown;
     if (kind === 'capture') return '';
-    if (kind !== 'details') return '<p class="note">Set the debug level to 4 and send the command again to see here what OpenOCD was doing.</p>';
-    if (level === 3) return '<p class="note">The lines of this command are in the OpenOCD console. Only debug level 4 says which transfer each belongs to.</p>';
+    if (kind !== 'details') return '<p class="note">Set the OpenOCD log level to 4 and send the command again to see here what OpenOCD was doing.</p>';
+    if (level === 3) return '<p class="note">The lines of this command are in the OpenOCD log. Only log level 4 says which transfer each belongs to.</p>';
     if (!placed) return '<p class="note">OpenOCD\'s log and the transfers do not fit together here, so its lines are not placed.</p>';
     const mine = messages.filter((one) => one.before >= from && one.before <= to && !/^log_(batch|dmi)/.test(one.function));
     return `<h4>OpenOCD log</h4>${mine.length === 0 ? '<p>It wrote nothing.</p>' : mine.slice(0, 60).map((one) => `<p class="spoken"><small>${escape(one.file)} ${one.line}, ${escape(one.function)}</small> ${escape(one.text.replace(/^\[[\w.]+\] /, ''))}</p>`).join('')}${mine.length > 60 ? `<p class="note">And ${mine.length - 60} more lines.</p>` : ''}`;
@@ -1795,6 +1794,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       $(button.dataset.tab).hidden = !on;
     }
     document.body.dataset.openTab = jtag ? 'jtag' : name;
+    showPressed();
     // The code of a crash could not be scrolled while its tab was hidden.
     const listing = document.querySelector('#crash-tasks .listing');
     if (name === 'crash' && listing?.scrollTop === 0) DebugHart.centre(listing);
@@ -2246,7 +2246,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   const live = () => done.filter(({ kind }) => kind !== 'capture');
   $('keep').addEventListener('toggle', () => {
     const { log } = terminal.contents();
-    $('keep-what').textContent = field ? `The file will have the explanation, ${field.panic ? 'the registers and the stack' : 'the code of the calls and the core dump itself'}, which ${field.panic ? 'hold' : 'holds'} memory of the device.` : `The file will have ${count(live().length, 'recording')}, the telnet console, ${count(log.length, 'line')} of OpenOCD and ${count(uart.contents().length, 'line')} of the UART console${traced ? ', the last hardware trace' : ''}${profiled ? ', the last profile' : ''}${counted?.samples.length ? ', the samples of the cache counters' : ''}${spots?.list.length ? ', the hotspots' : ''}${watched?.samples.length ? ', the values of the live variables, which can be private' : ''}${changed ? ', who changes the variable' : ''}${heaped ? ', the heap with the RAM of the chip, which can hold passwords' : ''}. That is everything the page still has.`;
+    $('keep-what').textContent = field ? `The file will have the explanation, ${field.panic ? 'the registers and the stack' : 'the code of the calls and the core dump itself'}, which ${field.panic ? 'hold' : 'holds'} memory of the device.` : `The file will have ${count(live().length, 'recording')}, the command console, ${count(log.length, 'line')} of OpenOCD and ${count(uart.contents().length, 'line')} of the UART console${traced ? ', the last hardware trace' : ''}${profiled ? ', the last profile' : ''}${counted?.samples.length ? ', the samples of the cache counters' : ''}${spots?.list.length ? ', the hotspots' : ''}${watched?.samples.length ? ', the values of the live variables, which can be private' : ''}${changed ? ', who changes the variable' : ''}${heaped ? ', the heap with the RAM of the chip, which can hold passwords' : ''}. That is everything the page still has.`;
   });
   $('keep-now').addEventListener('click', () => during(async () => {
     const now = new Date();

@@ -272,7 +272,7 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
   // The second sample has only a core dump, which names a suspect and not the code.
   await open(path.join(__dirname, '..', 'web', 'samples', 'heap-crash.zip'));
   assert.equal(await text('problem'), '');
-  assert.match(await run('document.getElementById("crash-found").textContent'), /^Likely.*in block_link_next\(\) during free\(\)\..*Primary suspect a block of upload, 16 bytes.*s_readings Queue full, 6 of 6 items.*s_radio Mutex, held.*Held by upload/s);
+  assert.match(await run('document.getElementById("crash-found").textContent'), /^Likely.*in block_link_next\(\) during free\(\)\..*Primary suspect a heap block referenced by upload, 16 bytes.*s_readings Queue full, 6 of 6 items.*s_radio Mutex, held.*Held by upload/s);
 
   // The sample of the README shows every result of the Memory tab without a chip.
   await open(path.join(__dirname, '..', 'web', 'samples', 'esp32c5-session.zip'));
@@ -308,7 +308,7 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
     await run(`document.querySelectorAll('[data-example]')[${index}].click()`);
     await until(`document.body.dataset.busy === undefined && document.querySelector('${there}').getClientRects().length`, `example ${index + 1} did not open at ${there}`);
     assert.equal(await text('problem'), '');
-    if (index === 0) assert.match(await run('document.getElementById("crash-found").textContent.trim()'), /^Confirmed Heap corruption detected\. Corrupting write by copy_name\(\).*A block of upload, 16 bytes at 0x4085ed94, overflowed into the adjacent heap header.*Captured by/s);
+    if (index === 0) assert.match(await run('document.getElementById("crash-found").textContent.trim()'), /^Confirmed Heap corruption detected\. Corrupting write by copy_name\(\).*A heap block referenced by upload, 16 bytes at 0x4085ed94, overflowed into the adjacent heap header.*Captured by/s);
     if (index === 2) assert.doesNotMatch(await run('document.getElementById("crash-found").textContent'), /Confirmed|copy_name/);
     if (index === 1) assert.match(await text('next') + await run('document.getElementById("detail").textContent'), /4\.0 ms in total.*request hart resume/s, 'the start page names another step');
     await shoot(`example-${index + 1}`, false);
