@@ -268,6 +268,7 @@ test('a session finds the chip, records commands and ends', async () => {
   assert.equal(seen.entries, undefined, 'the traffic for the page itself is not shown');
   assert.equal(seen.registers.find((one) => one.name === 'pc').value, 0x40800dbe);
   assert.equal(seen.where, null);
+  assert.equal(seen.points.triggers, 2, 'the breakpoints of an earlier debugger are not cleared');
 
   assert.equal((await ask('command', { id, command: 'debug_level 4' })).debugLevel, 4);
   const step = await ask('command', { id, command: 'step' });
@@ -292,7 +293,7 @@ test('a session finds the chip, records commands and ends', async () => {
   assert.equal((await ask('inspect', { id })).where.missing, true, 'the pc is in no function of another program');
   // Four times c.nop, so its bytes are compared with those that the chip has at the pc.
   assert.equal((await load(makeElf('app_main', seen.registers.find((one) => one.name === 'pc').value - 2, Array(4).fill([0x01, 0x00]).flat()))).status, 200);
-  assert.notEqual((await load(Buffer.from('no ELF file'))).status, 200);
+  assert.match((await (await load(Buffer.from('nothing that is known'))).json()).error, /This is no ELF file/);
   const { where } = await ask('inspect', { id });
   assert.deepEqual([where.name, where.code.length, where.same], ['app_main', 4, seen.code[0] === 1]);
 
@@ -311,6 +312,9 @@ test('a session finds the chip, records commands and ends', async () => {
   await ask('command', { id, command: 'reset halt' });
   assert.equal(await fits(jumps), null, 'the app is not loaded while the chip is in ROM');
 
+  // The button of the board takes the USB port away for a moment. OpenOCD finds it again.
+  await ask('command', { id, command: 'reg a1 force' });
+  assert.equal((await ask('state', { id })).status, 200);
   // A pulled cable ends the session with a reason.
   await ask('command', { id, command: 'reg a0 force' });
   const lost = await ask('state', { id });
@@ -889,6 +893,9 @@ test('the function with the cache misses is found and counted', async () => {
     id = await connect({ STAND_IN_UNTRACED: '1' });
     assert.match((await ask('suspect', { id, first: true })).error, /no trace component.*CONFIG_ESP_RISCV_TRACE_ENABLE/);
     assert.equal((await ask('calls', { id, place: 'app_main' })).calls, 10);
+    id = await connect({ STAND_IN_LOCKED: '1' });
+    assert.match((await ask('suspect', { id, first: true })).error, /started without the debugger.*Reset and run/);
+    assert.match((await ask('trace', { id, start: true })).problem, /started without the debugger.*Reset and run/);
     id = await connect({ STAND_IN_QUIET: '1' });
     const unused = await ask('calls', { id, place: 'app_main' });
     assert.deepEqual([unused.calls, unused.why, unused.fills], [0, 'quiet', undefined]);

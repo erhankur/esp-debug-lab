@@ -32,6 +32,9 @@ const { freedTwice: freedAgain } = require('../web/crash.js');
 const shown = ['pc', ...general, 'mstatus', 'mtvec', 'mepc', 'mcause', 'mtval'];
 
 const refuse = (message, status = 400) => Object.assign(new Error(message), { status });
+const checkElf = (bytes) => {
+  if (bytes.length < 20 || bytes.readUInt32BE(0) !== 0x7f454c46) throw refuse('This is no ELF file. Choose the ELF file of the application, not the .bin.');
+};
 
 function createEsp(place) {
   let boards = new Map(); // The chips of the last search, each under a name that no other search gives.
@@ -368,6 +371,7 @@ function createEsp(place) {
         if (found.search) throw refuse('Stop the search first. It uses the ELF file that is there now.');
       };
       free();
+      checkElf(bytes);
       const elf = path.join(found.folder, `${randomUUID()}.elf`);
       fs.writeFileSync(elf, bytes);
       try {
@@ -429,7 +433,7 @@ function createEsp(place) {
       if (!Number.isInteger(size) || size < 64 || size >= bytes.length) throw refuse('The request is not valid.');
       const [core, app] = [bytes.subarray(0, size), bytes.subarray(size)];
       const said = panic ? parsePanic(core) : null;
-      if (said && (app.length < 20 || app.readUInt32BE(0) !== 0x7f454c46)) throw refuse('This is no ELF file. Choose the ELF file of the application, not the .bin.');
+      if (said) checkElf(app);
       if (said && app.readUInt16LE(18) !== 243) throw refuse('This app is not for a RISC-V chip. Xtensa chips such as the ESP32 and the ESP32-S3 are not supported yet.');
       if (said?.printed && !createHash('sha256').update(app).digest('hex').startsWith(said.printed)) throw refuse('The crash in this log is that of another build than this ELF file.');
       const chip = said ? null : chipOf(core);
@@ -838,6 +842,7 @@ function createEsp(place) {
       }
       if (!VariableView.of(found.target)) throw refuse('ESP Debug Lab does not know the memory of this chip.');
       if (!found.symbols) throw refuse('Add the ELF file of the app first, so that its variables can be found.');
+      if (await compare(found) === false) throw refuse('This ELF file is not from the app on the chip. Choose the ELF file of the build that is flashed.');
       if (!found.hash) throw refuse('This ELF file does not have the hash that ESP-IDF puts into an app, so nothing can show that it is the app on the chip.');
       const { elf } = found;
       let symbols;

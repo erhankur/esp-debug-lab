@@ -1684,7 +1684,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     sure = Boolean(answer.crashed);
     if (sure) return sayTrace(`${replaces} or Start once more.`, true);
     await take(answer);
-    return answer.failed ? sayTrace(answer.output.map((one) => one.text).join(' '), true)
+    return answer.failed ? sayTrace(answer.problem ?? answer.output.map((one) => one.text).join(' '), true)
       : sayTrace(`The trace runs. Let the app work or crash, then stop it.${state.running ? '' : ' The target is halted, so press Resume first.'} A reset ends the trace without a result.`);
   }
   async function stopTrace() {

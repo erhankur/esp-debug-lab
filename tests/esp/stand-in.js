@@ -75,6 +75,10 @@ function answer(text) {
     fs.writeSync(2, 'Info : Target Notification output  is enabled\n');
     return '0 ';
   }
+  if (text.includes('riscv reserve_trigger')) {
+    fs.writeSync(2, 'Info : [esp32c5] Found 2 triggers\n');
+    return '0 ';
+  }
   if (text.includes('jtag names')) return `0 1 2 ${watchdogs.map((one) => `mww 0x${one} 0`).join('; ')}`;
   if (process.env.STAND_IN_CORE && text.includes('$one debug_reason')) core = state === 'halted' ? process.env.STAND_IN_CORE : core;
   if (text.includes('curstate]; if')) return `0 ${state}${state === 'halted' ? ` ${pc}` : ''}${process.env.STAND_IN_CORE ? ` core ${core}` : ''}`;
@@ -114,6 +118,10 @@ function answer(text) {
     kind = command.endsWith('4') ? 'details' : 'timing';
     return '0 ';
   }
+  if (command === 'reg a1 force') {
+    fs.writeSync(2, 'Error: libusb_bulk_write error: LIBUSB_ERROR_IO\n');
+    return '0 ';
+  }
   if (command === 'reg a0 force') {
     fs.writeSync(2, 'Error: esp_usb_jtag: failed to revive USB device!\n');
     return '1 ';
@@ -137,6 +145,7 @@ function answer(text) {
   const [, trace, file] = /^esp riscv_trace (info|start loop|stop|dump) ?(.*)$/.exec(command) ?? [];
   if (trace === 'info') return `0 trace snapshot${process.env.STAND_IN_PANIC ? ', capture reason panic' : ''}${tracing ? '\nOpenOCD capture: loop' : ''}`;
   if (trace && process.env.STAND_IN_AUTOSTART && trace !== 'dump') return '1 RISC-V trace start/stop is disabled in firmware (ESP_RISCV_TRACE_AUTOSTART).';
+  if (trace === 'start loop' && process.env.STAND_IN_LOCKED) return '1 Failed to write stub jumper!';
   if (trace === 'start loop' && process.env.STAND_IN_UNTRACED) return '1 Debug stubs table not found. Reset the target with OpenOCD connected.';
   if (trace === 'start loop') tracing = file;
   if (trace === 'stop' && process.env.STAND_IN_UNSTOPPED) return '1 RISC-V trace stop failed';

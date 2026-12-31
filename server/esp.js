@@ -117,7 +117,12 @@ const logLine = /^(Debug|Info |Info|Warn |Warn|Error|User ) *: (?:(\d+) (\d+) ([
 // These lines describe single bits and queues, and there are ten times more of them than
 // of all others together.
 const dull = /^Debug: \d+ \d+ (bitq|core|interface|commands|queue)\.c:/;
-const usbGone = /LIBUSB_ERROR_(NO_DEVICE|IO|PIPE|NOT_FOUND)|failed to revive USB|usb (sent|received) .*error|device (disconnected|not found)/i;
+const usbGone = /LIBUSB_ERROR_(NO_DEVICE|IO|PIPE|NOT_FOUND)|usb (sent|received) .*error|device (disconnected|not found)/i;
+// The USB port of the chip itself goes away for a moment at every reset by its button. OpenOCD finds it again, or says this.
+const portGone = /failed to revive USB/;
+
+// OpenOCD puts a small program into the RAM of the app for a trace. ESP-IDF allows that only if a debugger was there at boot.
+const locked = (answer) => (/Failed to write stub jumper/.test(answer) ? 'The app was started without the debugger, so ESP-IDF protects its code against writes. Press Reset and run, then start the trace again.' : null);
 
 // All cores halt together, and OpenOCD goes on to show the one it had. After the chip ran, this
 // goes to the core that hit the breakpoint, or else to the first one. A core that somebody chose
@@ -148,6 +153,7 @@ class Esp extends OpenOcd {
     this.state = { running: true, pc: null };
     this.points = { list: [], watched: 0, triggers: null };
     this.traces = 0;
+    this.counted = false; // Whether OpenOCD has counted the triggers of the chip.
     this.trace = null; // The file of the hardware trace that OpenOCD has started and not stopped.
     this.cache = null; // What watches the cache counters, once it was asked for.
     this.variables = null; // What watches variables of the app, also while its start can still fail.
@@ -238,7 +244,7 @@ class Esp extends OpenOcd {
   // Changes that nobody asked for, such as a breakpoint of the program or a reset.
   hear(text, t) {
     this.lines.push({ t, text });
-    if (usbGone.test(text)) this.fail('The USB connection to the chip was lost. Check the cable, then start the session again.');
+    if ((this.builtin ? portGone : usbGone).test(text)) this.fail('The USB connection to the chip was lost. Check the cable, then start the session again.');
     if (/RISC-V trace capture to .* was dropped|OpenOCD capture\. The capture is lost/.test(text)) this.trace = null;
     if (/Target halted, PC=/i.test(text)) this.state = { ...this.state, running: false };
     // OpenOCD counts them once, when it first needs one.
@@ -580,7 +586,7 @@ class Esp extends OpenOcd {
       const file = this.nextTrace();
       const done = this.brief(await this.perform(`esp riscv_trace start loop ${file}`));
       if (!done.failed) this.trace = file;
-      return { ...done, tracing: !done.failed };
+      return { ...done, tracing: !done.failed, problem: done.failed ? locked(done.answer) : null };
     });
   }
 
@@ -601,6 +607,10 @@ class Esp extends OpenOcd {
   inspect(names) {
     return this.ask(async () => {
       if ((await this.look()).running) return { state: this.state, registers: [] };
+      // A debugger that was killed leaves its breakpoints in the chip, where nobody sees them. OpenOCD
+      // clears those when it counts the triggers, and keeps the ones of the app.
+      if (!this.counted) await this.record('foreach one [target names] { catch {$one riscv reserve_trigger} }');
+      this.counted = true;
       // A pc that was set by hand can point at a peripheral, which must not be read unasked.
       const { refuse, ask } = EspMap.check(this.target, 'hw', this.state.pc ?? 0, 4);
       const fetchable = this.state.pc !== null && !refuse && !ask;
@@ -665,7 +675,7 @@ class Esp extends OpenOcd {
         const started = await this.record(`esp riscv_trace start loop ${file}`);
         // OpenOCD names only what it did not find in the app.
         if (started.failed && /Debug stubs table not found|does not support/i.test(started.answer)) throw new Error('This app has no trace component. Build it with CONFIG_ESP_RISCV_TRACE_ENABLE and CONFIG_ESP_RISCV_TRACE_OPENOCD, or reset the chip if it was just flashed.');
-        if (started.failed) throw new Error(started.answer || 'OpenOCD could not start the trace.');
+        if (started.failed) throw new Error(locked(started.answer) || started.answer || 'OpenOCD could not start the trace.');
         this.trace = file;
         // The trace has to end also if this fails.
         const { failed, answer, trouble } = await finish().catch(async (error) => {
