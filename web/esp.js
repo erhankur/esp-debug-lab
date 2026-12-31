@@ -2121,7 +2121,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     allowMemory(['cells', 'live', 'changes', 'heap']);
     document.title = `${answer.target}, debugged`;
     $('happened').innerHTML = headline('Now', '', [null, `OpenOCD ${escape(answer.version ?? '')} found the chip in ${span(answer.took)}.`]);
-    $('next').innerHTML = headline('Next', '', [null, state.running ? 'Press Halt, then Step instruction, and look where the time goes.' : 'The target is halted. Press Step instruction, and look where the time goes.']);
+    $('next').innerHTML = headline('Next', '', [null, state.running ? 'Press Halt, then Step, and look where the time goes.' : 'The target is halted. Press Step, and look where the time goes.']);
     // The first recording is the search for the chip and its examination.
     second = null;
     await add(answer.recording);
