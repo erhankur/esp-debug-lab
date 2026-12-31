@@ -243,6 +243,7 @@ class Esp extends OpenOcd {
   turned(text) {
     super.turned();
     if (/ (running|resumed)|reset/.test(text)) this.ran = true;
+    if (/^type target_reset/.test(text)) this.fell = true;
     this.variables?.interrupt('the chip has changed its state');
   }
 
@@ -650,10 +651,11 @@ class Esp extends OpenOcd {
     const before = new Set([...list, ...this.watches].map((one) => one.address));
     // An app that is to run gets its breakpoints before its first instruction.
     const runs = /^reset(\s+run)?\s*$/.test(command);
+    this.fell = false;
     const anew = /^reset(\s+(run|halt|init))?\s*$/.test(command) && list.length + watched > 0 ? this.anew() : null;
-    const recorded = await this.verify(await this.record(command, true, anew ? `${runs ? 'reset halt' : command}; ${anew.off}; ${anew.on}; ${runs ? 'resume' : 'set lab_end {}'}` : command));
+    const recorded = await this.verify(await this.record(command, true, anew ? `${runs ? 'reset halt' : command}; ${anew.off}; ${anew.on}; ${runs ? 'if {!$lab_bad} {resume}' : 'set lab_end {}'}` : command));
     // Other commands can reset the chip on their way, such as program_esp.
-    const said = !anew && /\breset\b|^program/.test(command) ? await this.recover() : anew && !recorded.failed ? await this.done(anew) : [];
+    const said = !anew && this.fell ? await this.recover() : anew && !recorded.failed ? await this.done(anew) : [];
     recorded.output.push(...said.map((text) => ({ level: 'Info', text })));
     const [, level] = /^debug_level (\d)$/.exec(command) ?? [];
     if (level && !recorded.failed) this.level = Number(level);
@@ -663,7 +665,9 @@ class Esp extends OpenOcd {
     const registers = chosen ? { registers: await this.listRegisters() } : {};
     const state = await this.look();
     const points = await this.lookForPoints();
-    if (/^[bw]p\b/.test(command)) for (const { address } of [...points.list, ...this.watches]) if (!before.has(address)) this.yours.add(address);
+    // ESP-IDF can have set one of its own since the last look.
+    const [, own] = /^[bw]p\s+(\w+)/.exec(command) ?? [];
+    if (own && !recorded.failed && !before.has(Number(own))) this.yours.add(Number(own));
     return { ...recorded, ...registers, state, points, debugLevel: this.level, tracing: this.trace !== null, log: this.takeLog() };
   }
 

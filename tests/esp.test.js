@@ -574,6 +574,7 @@ test('breakpoints are listed, checked and taken back', async () => {
   await ask('command', { id, command: 'rbp 0x40801000' });
   const hard = await ask('command', { id, command: 'bp 0x42000000 2 hw' });
   assert.deepEqual(hard.points.list.map((one) => one.hard), [false, true]);
+  assert.equal((await ask('command', { id, command: 'help reset' })).points.list.length, 2, 'only the name of a reset is no reset');
   // The reset has taken both out of the chip. Only the one in hardware can be set again.
   const anew = await ask('command', { id, command: 'reset run' });
   assert.deepEqual([anew.state.running, anew.points.list], [true, [{ hard: true, address: 0x42000000, size: 2 }]]);

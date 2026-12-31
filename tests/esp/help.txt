@@ -68,6 +68,9 @@ rbp 'all' | address
       remove breakpoint
 reg [(register_number|register_name) [(value|'force')]]
       display (reread from target with "force") or set a register
+help [command_name]
+      Show full command help; command can be multiple tokens. (command valid any
+      time)
 reset [run|halt|init]
       Reset all targets into the specified mode.
 resume [address]

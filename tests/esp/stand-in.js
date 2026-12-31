@@ -130,7 +130,7 @@ function answer(text) {
     const set = [...text.matchAll(/catch \{bp (\w+) (\d) hw\}/g)].map(([, at, size]) => ({ at, size, hard: true }));
     counts = `${set.length} ${points.filter((one) => !one.hard && !kept.includes(one)).length} 0`;
     points = [...kept, ...set];
-    state = /; resume\}|\{1 && !\$lab_bad/.test(text) ? 'running' : 'halted';
+    state = /\{!\$lab_bad\} \{resume|\{1 && !\$lab_bad/.test(text) ? 'running' : 'halted';
     return '0 ';
   }
   if (/list \$lab_set/.test(text)) return `0 ${counts}`;

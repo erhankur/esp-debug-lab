@@ -51,10 +51,11 @@ const watch = (esp, at, { size = 4, reset = true, entry = null } = {}) => quietl
   // Its hits could not be told from those of the search.
   if ((await esp.lookForPoints()).watched) throw new Error('Remove the watchpoint that is set, such as with rwp, then start again.');
   // The breakpoints of the reader would stop the app during the search, so they come back at its end.
-  const parked = reset && esp.points.list.length ? esp.anew() : { off: 'set lab_set 0', on: '', mine: [] };
+  const parked = reset && esp.points.list.length ? esp.anew() : { off: 'set lab_bad 0', on: '', mine: [], soft: 0 };
   await halted(esp, false, async () => {
     await tell(esp, reset ? `reset halt; ${parked.off}` : 'halt');
     try {
+      await tell(esp, 'if {$lab_bad} {error {OpenOCD could not put the code in the RAM back. Press Reset and run, then start again.}}');
       if (entry !== null) await tell(esp, `bp ${hex(entry)} 2 hw; set bad [catch {resume; wait_halt 5000} said]; rbp ${hex(entry)}; if {$bad} {error $said}`);
       await tell(esp, `wp ${hex(at)} ${size} w; if {[catch {resume} said]} {rwp ${hex(at)}; error $said}`);
     } catch (error) {
@@ -107,11 +108,12 @@ const follow = (esp, at, wanted, size = 4) => quietly(esp, async () => {
 const leave = (esp, at, go = false) => quietly(esp, async () => {
   const { running } = await esp.look();
   const runs = running || (go && /^(watchpoint|single-step)$/.test(await tell(esp, '[target current] debug_reason')));
-  const { on = '', mine = [], lost } = esp.hunt ?? {};
+  const { on = '', mine = [], soft = 0, lost } = esp.hunt ?? {};
   esp.hunt = null;
   await tell(esp, `${running ? 'halt; ' : ''}rwp ${hex(at)}; ${on}${runs ? '; resume' : ''}`);
   for (const one of mine) esp.yours.add(one);
-  if (lost) for (const text of await esp.recover()) esp.note(text);
+  const said = lost ? await esp.recover() : on || soft ? await esp.done({ mine, soft }) : [];
+  for (const text of said) esp.note(text);
   if (runs) esp.ran = true;
   await esp.look();
 });
