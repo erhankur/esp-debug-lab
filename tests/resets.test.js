@@ -26,6 +26,16 @@ test('only a reset that is no normal one is explained', () => {
   assert.doesNotMatch(draw(signs(lockup)), /data-before/, 'without a target nothing can be halted');
 });
 
+test('a chip without a lockup reset runs into the interrupt watchdog', () => {
+  // An ESP32-C6 with an overwritten TCB. Here the ROM prints a crash, since the panic handler of ESP-IDF cannot run.
+  const rom = "Guru Meditation Error: Core 0 panic'ed (Load access fault)\nCore 0 register dump:\nPC      : 0x4000179c  RA      : 0x40000000  SP      : 0x4087e610  GP      : 0x00000000\nMSTATUS : 0x00001881";
+  const found = signs(rom, boot('8', 'TG1_WDT_HPSYS', 'Saved PC:0x400292e8'));
+  assert.deepEqual(found, { reset: { kind: 'loop', name: 'TG1_WDT_HPSYS', times: 1, pcs: ['0x400292e8'] } });
+  assert.match(draw(found, true), /Likely.*panic handler could not run.*data-before/s);
+  assert.equal(Crash.find([...rom.split('\n'), boot('8', 'TG1_WDT_HPSYS')].map((text) => ({ text }))).panic, undefined, 'the registers of the ROM explain nothing');
+  assert.equal(signs(abort, 'Rebooting...', boot('c', 'SW_CPU'), rom, boot('8', 'TG1_WDT_HPSYS')).reset.kind, 'loop');
+});
+
 test('a watchdog that cut the panic handler off is not one that fired in the app', () => {
   assert.equal(signs(abort, boot('10', 'RTC_WDT_SYS')).reset.kind, 'cut');
   const { reset, watchdog } = signs(late('IDLE0').replace('CPU 0: IDLE', 'CPU 0: main').replace('Aborting', 'Print CPU 0 (current core) registers'), 'Core  0 register dump:', 'I (20309) app: still here', boot('10', 'RTC_WDT_SYS'));

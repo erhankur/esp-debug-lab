@@ -5,7 +5,7 @@ const Resets = {};
 {
   const booted = /^rst:0x([0-9a-f]+) \((\w+)\)/i;
   // The numbers mean the same in all RISC-V chips, and the names do not.
-  const kindOf = (code, name) => (code === 0x1a ? 'lockup' : code === 0x0f || /GLITCH/.test(name) ? 'power' : [0x07, 0x08, 0x09, 0x0b, 0x0d, 0x10, 0x11, 0x12].includes(code) ? 'watchdog' : null);
+  const kindOf = (code, name) => (code === 0x1a ? 'lockup' : code === 0x0f || /GLITCH/.test(name) ? 'power' : [0x08, 0x11].includes(code) ? 'loop' : [0x07, 0x09, 0x0b, 0x0d, 0x10, 0x12].includes(code) ? 'watchdog' : null); // ESP-IDF uses the watchdog of a loop for the interrupts.
   const ended = /^Rebooting\.\.\.|^=+ CORE DUMP END =+$|Core dump has been saved/;
   // After a watchdog that only prints, the app goes on.
   const wentOn = /^CPU halted|^[EWIDV] \(\d+\) (?!esp_core_dump|task_wdt)/;
@@ -31,9 +31,9 @@ const Resets = {};
       const kind = kindOf(bad.code, bad.name);
       let times = 1;
       while (boots[last - times]?.code === bad.code) times += 1;
-      const pcs = all.slice(bad.at + 1, bad.at + 4).flatMap((one) => /^Core\d Saved PC: *(0x[0-9a-f]+)/i.exec(one)?.[1] ?? []);
+      const pcs = all.slice(bad.at + 1, bad.at + 4).flatMap((one) => /^(?:Core\d )?Saved PC: *(0x[0-9a-f]+)/i.exec(one)?.[1] ?? []);
       // The panic handler starts this watchdog itself, so that it cannot hang.
-      const cut = kind === 'watchdog' && same;
+      const cut = /watchdog|loop/.test(kind) && same;
       signs.reset = { kind: cut ? 'cut' : kind, name: bad.name, times: cut ? 1 : times, pcs };
     }
     const low = all.findLastIndex((one) => one.includes(brownout));
@@ -60,14 +60,20 @@ const Resets = {};
   const whole = (value) => value.toLocaleString('en');
   const joined = (all) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`);
 
+  // A target can be halted while its registers and its RAM still show the cause.
+  const before = (name, live) => (live === true ? `<p><button data-before>${name}</button></p><small>This resets the target, sets a hardware breakpoint at the panic handler and runs the app again.</small>`
+    : '<small>A connected target can be halted before that, while its registers and its RAM still show the cause.</small>');
+
   // `live` says whether a target is connected.
   Resets.reset = ({ kind, name, times, pcs }, live) => {
     const { escape } = DebugWords;
     const said = name === brownout ? `ESP-IDF printed <code>${escape(name)}</code>.` : `The ROM printed the reset reason <code>${escape(name)}</code>${times > 1 ? ` ${times} times` : ''}.`;
     if (kind === 'lockup') return box('confirmed', 'The CPU locked up, so there is no panic output and no core dump.', said,
-      `<p>An exception came while the CPU was handling another one. Usually the stack pointer was wrong, such as after a TCB was overwritten.</p>${live === true ? '<p><button data-before>Halt before the lockup</button></p><small>This resets the target, sets a hardware breakpoint at the panic handler and runs the app again.</small>' : '<small>A connected target can be halted before the lockup, while its registers and its RAM still show the cause.</small>'}`);
+      `<p>An exception came while the CPU was handling another one. Usually the stack pointer was wrong, such as after a TCB was overwritten.</p>${before('Halt before the lockup', live)}`);
     if (kind === 'power') return box('confirmed', 'The supply voltage was too low or unstable.', said, '<p>Check the power supply, the cable and the peaks of the current, such as those of Wi-Fi.</p>');
     if (kind === 'cut') return box('confirmed', 'A watchdog reset the chip before the panic handler was done.', said, '<p>ESP-IDF gives the panic handler 10 seconds. A long core dump needs more on a slow UART. Save it to flash, or raise the baud rate of the console.</p>');
+    if (kind === 'loop') return box('likely', 'The panic handler could not run, so the interrupt watchdog reset the chip.', said,
+      `<p>Usually an exception came again and again, because the stack pointer was wrong, such as after a TCB was overwritten. What the ROM prints about a crash is only an effect of that.</p>${before('Halt at the exception', live)}`);
     return box('confirmed', 'A hardware watchdog reset the chip without panic output.', said,
       `<p>The panic handler did not run, or the app uses this watchdog without an interrupt. esptool can also reset the chip this way after flashing.${pcs.length ? ` The last PC was ${joined(pcs.map((one) => `<code>${escape(one)}</code>`))}.` : ''}</p>`);
   };

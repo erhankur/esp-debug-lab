@@ -19,7 +19,8 @@ const Crash = {};
   // `signs` say why the chip restarted, which can also be without a crash that printed anything.
   Crash.find = (lines) => {
     const all = lines.map(({ text }) => plain(text));
-    const last = all.findLastIndex((one) => sign.test(one));
+    // The ROM names the first register PC and not MEPC. It only prints if the panic handler of ESP-IDF could not run.
+    const last = all.findLastIndex((one, at) => sign.test(one) && !all.slice(at, at + 3).some((next) => /^PC +: 0x/.test(next)));
     const signs = Words.find(all, last);
     return last < 0 && !signs ? null : { ...(last < 0 ? {} : crashIn(all, last)), ...(signs && { signs }) };
   };
