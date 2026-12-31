@@ -122,7 +122,7 @@ const usbGone = /LIBUSB_ERROR_(NO_DEVICE|IO|PIPE|NOT_FOUND)|usb (sent|received) 
 const portGone = /failed to revive USB/;
 
 // OpenOCD puts a small program into the RAM of the app for a trace. ESP-IDF allows that only if a debugger was there at boot.
-const locked = (answer) => (/progbuf=failed[^]*Failed to write stub jumper/.test(answer) ? 'OpenOCD could not write its trace code into the RAM of the app. ESP-IDF protects this RAM if the app was started without the debugger. Press Reset and run, then start the trace again.' : null);
+const locked = (answer) => (/Failed to write memory[^]*progbuf startup failed[^]*Failed to write stub jumper/.test(answer) ? 'OpenOCD could not write its trace code into the RAM of the app. ESP-IDF protects this RAM if the app was started without the debugger. Press Reset and run, then start the trace again.' : null);
 
 // All cores halt together, and OpenOCD goes on to show the one it had. After the chip ran, this
 // goes to the core that hit the breakpoint, or else to the first one. A core that somebody chose
@@ -246,11 +246,15 @@ class Esp extends OpenOcd {
   hear(text, t) {
     this.lines.push({ t, text });
     if (portGone.test(text) || (!this.builtin && usbGone.test(text))) this.fail('The USB connection to the chip was lost. Check the cable, then start the session again.');
-    if (this.traffic && /esp_usb_jtag: Device found/.test(text)) this.ask(() => this.logAgain()).catch(() => {});
+    if (this.traffic && /^Info .*esp_usb_jtag: Device found/.test(text)) this.ask(() => this.logAgain()).catch(() => {});
     // The app runs from its start, and it can be another one.
     if (/Hart unexpectedly reset/.test(text)) {
       this.turned('reset');
       Object.assign(this, { fits: null, other: false });
+      // OpenOCD notices only at the stop that the reset has ended the trace.
+      this.ask(async () => {
+        if (this.trace) await this.settle((await this.record('esp riscv_trace stop')).failed);
+      }).catch(() => {});
     }
     if (/RISC-V trace capture to .* was dropped|OpenOCD capture\. The capture is lost/.test(text)) this.trace = null;
     if (/Target halted, PC=/i.test(text)) this.state = { ...this.state, running: false };

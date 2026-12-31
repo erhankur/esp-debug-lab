@@ -874,7 +874,7 @@ function createEsp(place) {
       const found = current(id);
       const state = await found.current();
       if (found.cache?.on || found.variables?.on) stayAwake();
-      return { state, tracing: found.trace !== null, cache: found.cache?.report(have) ?? null, variables: found.variables?.report(haveVariables) ?? null, log: found.takeLog() };
+      return { state, ...(found.elf && { fits: found.other ? false : found.fits }), tracing: found.trace !== null, cache: found.cache?.report(have) ?? null, variables: found.variables?.report(haveVariables) ?? null, log: found.takeLog() };
     },
 
     close: ({ id }) => alone(async () => {

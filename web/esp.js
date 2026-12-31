@@ -2128,6 +2128,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       // The registers of another core say nothing about this one.
       if (state && answer.state.core !== state.core) seen = before = null;
       state = answer.state;
+      if (answer.fits !== undefined && answer.fits !== fits) drawFit(answer.fits);
       if (tracing && !answer.tracing) sayTrace('The reset ended the trace. Start it again.');
       tracing = answer.tracing;
       drawButtons();
