@@ -58,7 +58,7 @@ const fill = 'fill'; // Stands for a bit that only fills up a byte.
 const irLength = 5; // All chips of Espressif use this length.
 const instructions = { 1: 'IDCODE', 16: 'dtmcs', 17: 'dmi', 31: 'BYPASS' };
 const registers = { 4: 'data0', 5: 'data1', 16: 'dmcontrol', 17: 'dmstatus', 18: 'hartinfo', 22: 'abstractcs', 23: 'command', 24: 'abstractauto',
-  32: 'progbuf0', 33: 'progbuf1', 34: 'progbuf2', 35: 'progbuf3', 50: 'dmcs2', 56: 'sbcs', 57: 'sbaddress0', 60: 'sbdata0', 64: 'haltsum0' };
+  ...Object.fromEntries(Array.from({ length: 16 }, (_, index) => [32 + index, `progbuf${index}`])), 50: 'dmcs2', 56: 'sbcs', 57: 'sbaddress0', 60: 'sbdata0', 64: 'haltsum0' };
 
 // Bits in the order they were sent, as a number. It is null if one of them is not known.
 function value(bits, from = 0, width = bits.length - from) {
@@ -305,7 +305,7 @@ class Traffic {
 const general = ['zero', 'ra', 'sp', 'gp', 'tp', 't0', 't1', 't2', 's0', 's1', ...Array.from({ length: 8 }, (_, index) => `a${index}`),
   ...Array.from({ length: 10 }, (_, index) => `s${index + 2}`), 't3', 't4', 't5', 't6'];
 const csrs = { 0x300: 'mstatus', 0x301: 'misa', 0x304: 'mie', 0x305: 'mtvec', 0x340: 'mscratch', 0x341: 'mepc', 0x342: 'mcause', 0x343: 'mtval', 0x344: 'mip',
-  0x7a0: 'tselect', 0x7a1: 'tdata1', 0x7a2: 'tdata2', 0x7a3: 'tdata3', 0x7a4: 'tinfo', 0x7b0: 'dcsr', 0x7b1: 'dpc', 0xf11: 'mvendorid', 0xf12: 'marchid', 0xf13: 'mimpid', 0xf14: 'mhartid' };
+  0x7a0: 'tselect', 0x7a1: 'tdata1', 0x7a2: 'tdata2', 0x7a3: 'tdata3', 0x7a4: 'tinfo', 0x7b0: 'dcsr', 0x7b1: 'dpc', 0xc22: 'vlenb', 0xfb0: 'mtopi', 0xf11: 'mvendorid', 0xf12: 'marchid', 0xf13: 'mimpid', 0xf14: 'mhartid' };
 const registerName = (number) => (number >= 0x1000 && number < 0x1020 ? general[number - 0x1000] : csrs[number] ?? (number < 0x1000 ? `CSR 0x${number.toString(16)}` : `register 0x${number.toString(16)}`));
 
 // A load or store in the program buffer, in its 32-bit or its 16-bit form. OpenOCD writes
@@ -320,6 +320,12 @@ const isFence = (word) => (word & 0x7f) === 0x0f;
 
 // Reads that only look at what is there, mostly while OpenOCD connects.
 const checks = { dmcontrol: 'check the debug module', hartinfo: 'check hart features' };
+
+// The hart that dmcontrol selects. OpenOCD writes all ones only to see how many harts there can be.
+function hartOf(data) {
+  const hart = (data >>> 6 & 0x3ff) << 10 | data >>> 16 & 0x3ff;
+  return hart === 0xfffff ? null : hart;
+}
 
 // Accesses that no command followed. Only writes can prepare one.
 function leftover(items) {
@@ -341,7 +347,8 @@ class Work {
   // After a gap nobody knows what the debug module and the hart hold.
   forget() {
     this.program = [];
-    this.known = {}; // Values that the debugger put into registers of the hart.
+    this.hart = null;
+    this.known = {}; // Values that the debugger put into registers, for each hart.
     this.data = null;
     this.address = null;
     this.bus = { size: 4, steps: false }; // How sbcs set up the system bus.
@@ -394,6 +401,11 @@ class Work {
     return this.now;
   }
 
+  // Only a chip with several harts needs the number.
+  which() {
+    return this.hart ? `hart ${this.hart}` : 'hart';
+  }
+
   item(item, index) {
     const { now } = this;
     const add = () => (now && this.before.length === 0 ? now.items : this.before).push(index);
@@ -442,12 +454,15 @@ class Work {
         this.fresh = true;
       }
       this.before.push(index);
-      const ask = data >>> 31 ? 'request hart halt' : data >>> 30 & 1 ? 'request hart resume' : null;
-      if (!ask && !(data >>> 1 & 1) && now?.kind === 'control') now.items.push(...this.before.splice(0));
-      else this.begin('control', 'control', ask ?? (data >>> 1 & 1 ? 'reset the chip' : 'set up the debug module'));
+      const last = this.hart;
+      if (!refused) this.hart = hartOf(data);
+      const select = last !== null && this.hart !== null && this.hart !== last;
+      const ask = data >>> 31 ? `request ${this.which()} halt` : data >>> 30 & 1 ? `request ${this.which()} resume` : null;
+      if (!ask && !(data >>> 1 & 1) && !select && now?.kind === 'control') now.items.push(...this.before.splice(0));
+      else this.begin('control', 'control', ask ?? (data >>> 1 & 1 ? 'reset the chip' : select ? `select hart ${this.hart}` : 'set up the debug module'));
     } else if (register === 'dmstatus') {
       if (now?.kind !== 'control') {
-        this.begin('control', 'control', 'read hart state');
+        this.begin('control', 'control', `read ${this.which()} state`);
         this.now.items.push(index);
       } else now.items.push(...this.before.splice(0), index);
     } else if (register.startsWith('sb')) {
@@ -505,18 +520,19 @@ class Work {
     this.fresh = false;
     if (data >>> 24 !== 0) return void this.begin('other', 'other', 'run an abstract command');
     const register = number - 0x1000;
-    if (transfer && write && !answer?.op) this.known[register] = this.data;
+    if (transfer && write && !answer?.op) (this.known[this.hart] ??= {})[register] = this.data;
     const last = this.now;
     const memory = run ? memoryInstruction(this.program[0] ?? 0) : null;
     if (memory) {
       // The step before this one put the address into a register, so both are one piece.
-      const address = this.known[memory.base];
+      const known = this.known[this.hart] ?? {};
+      const address = known[memory.base];
       if (last?.kind === 'register' && last.number === memory.base + 0x1000 && last.writes) {
         this.before.unshift(...this.groups.pop().items);
       }
       this.begin('memory', 'memory', memory.store ? 'write memory' : 'read memory');
       this.now.count = 1;
-      this.name(this.now, memory.store, address, memory.size, memory.store ? this.known[memory.other] : undefined);
+      this.name(this.now, memory.store, address, memory.size, memory.store ? known[memory.other] : undefined);
       return undefined;
     }
     if (run && isFence(this.program[0] ?? 0)) {

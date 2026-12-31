@@ -19,7 +19,7 @@ const probe = readRegister(0xc22, 3);
 
 test('what a chip does not have is no fault if the command worked', () => {
   assert.deepEqual(look([readRegister(0x1008, 2), readRegister(0x301), probe, readRegister(0x7b0)]), {
-    ended: 'worked', first: null, steps: ['read register s0, not supported', 'read register CSR 0xc22, exception'],
+    ended: 'worked', first: null, steps: ['read register s0, not supported', 'read register vlenb, exception'],
   });
 });
 

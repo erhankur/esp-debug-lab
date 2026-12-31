@@ -42,7 +42,7 @@ test('the same attempt at another address stands beside it', () => {
 test('a step that failed in one run is a difference, and one that failed in both is none', () => {
   const probe = readRegister(0xc22, 3);
   assert.equal(rows(record(probe, dcsr), record(probe, dcsr)).first, null);
-  assert.deepEqual(rows(record(probe, dcsr), record(probe, readRegister(0x7b0, 4))), { all: [['read register CSR 0xc22', 'read register CSR 0xc22', null], ['read register dcsr', 'read register dcsr', 'result']], first: 1 });
+  assert.deepEqual(rows(record(probe, dcsr), record(probe, readRegister(0x7b0, 4))), { all: [['read register vlenb', 'read register vlenb', null], ['read register dcsr', 'read register dcsr', 'result']], first: 1 });
 });
 
 test('another value is named, but a real difference after it comes first', () => {

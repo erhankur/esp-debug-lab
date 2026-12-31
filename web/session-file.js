@@ -108,10 +108,11 @@ const SessionFile = {};
     // These are the words of OpenOCD and of the reader, which are always escaped.
     const { command, output, messages, ...rest } = one;
     plain(rest);
-    // Files from before 30 December 2026 have other names for these steps, and two recordings are compared by them.
+    // Older files have other names for these steps, and two recordings are compared by them.
     for (const it of groups) it.text = renamed[it.text] ?? it.text;
   }
-  const renamed = { __proto__: null, 'ask the hart to halt': 'request hart halt', 'ask the hart to run': 'request hart resume', 'ask whether the hart runs': 'read hart state', 'make memory writes visible (fence)': 'execute fence' };
+  const renamed = { __proto__: null, 'ask the hart to halt': 'request hart halt', 'ask the hart to run': 'request hart resume', 'ask whether the hart runs': 'read hart state', 'make memory writes visible (fence)': 'execute fence',
+    'read register CSR 0xc22': 'read register vlenb', 'read register CSR 0xfb0': 'read register mtopi' };
 
   const isSize = (one) => isCount(one) && one > 0;
   const deepest = 1000; // The flame graph goes down call by call.
@@ -200,7 +201,7 @@ const SessionFile = {};
   const isWatchdog = (one) => isObject(one) && areSome(one.running, watched)
     && (one.kind === 'task' ? areSome(one.late, watched) && maybe(texts)(one.ready) : one.kind === 'interrupt' && ['critical', 'interrupt', 'off'].includes(one.inside));
   const isSigns = (one) => isObject(one) && has(one, { watchdog: maybe(isWatchdog), unsaved: maybe((it) => isObject(it) && ['space', 'none', 'kept', 'failed'].includes(it.kind) && maybe(isCount)(it.size)),
-    reset: maybe((it) => isObject(it) && ['lockup', 'power', 'cut', 'watchdog'].includes(it.kind) && isText(it.name) && isCount(it.times) && texts(it.pcs)) });
+    reset: maybe((it) => isObject(it) && ['lockup', 'loop', 'power', 'cut', 'watchdog'].includes(it.kind) && isText(it.name) && isCount(it.times) && texts(it.pcs)) });
 
   // The tasks of a crash and the code of their calls.
   function checkCode(one) {

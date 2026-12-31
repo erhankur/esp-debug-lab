@@ -16,6 +16,7 @@ const EspSignals = require('../web/esp-signals.js');
 const Scans = require('../web/scans.js');
 const ProgramBuffer = require('../web/program-buffer.js');
 const { checkSignals } = require('./signals.js');
+const { batch } = require('./esp/adapter.js');
 
 const bytes = (name) => fs.readFileSync(path.join(__dirname, 'esp', 'captures', `${name}.oujt`));
 const open = (name) => EspCapture.decode(EspCapture.read(bytes(name)), name, Traffic);
@@ -290,6 +291,28 @@ test('what the debug module refused changes nothing', () => {
   assert.equal(steps.at(-1).text, 'write register a0 = 0x5');
   // A status that did not arrive says nothing about how the program ended.
   assert.deepEqual(ProgramBuffer.runs([items[2], access('abstractcs', false, 0, 3), access('abstractcs', false, 0x300)]).map((one) => one.outcome), ['It stopped with an exception.']);
+});
+
+test('one TAP with the values of an ESP32-C6 reads like two TAPs', () => {
+  const scan = (op, address, data) => ({ op, address, data });
+  const scans = [scan(2, 23, 0x220c22), scan(1, 22, 0x10000302), scan(2, 47, 0x100073), scan(2, 4, 0x2800104c), scan(2, 23, 0x2307a1), scan(1, 22, 0x10000002),
+    scan(1, 56, 0x20040404), scan(1, 17, 0x000c03a2), scan(0, 0, 0)];
+  const read = (lead, width) => Object.assign(new Traffic({ lead }), { selected: 'dmi' }).take(batch(scans, { lead, width }));
+  const [one, two] = [read(0, 41), read(1, 45)];
+  assert.deepEqual(one.groups.map(({ text }) => text), ['read register vlenb', 'write register tdata1 = 0x2800104c', 'check the system bus', 'read hart state']);
+  assert.deepEqual(one.groups.map(({ text }) => text), two.groups.map(({ text }) => text));
+  assert.deepEqual(one.items.map(({ register, answer }) => [register, answer?.data]), two.items.map(({ register, answer }) => [register, answer?.data]));
+  assert.equal(one.items.find(({ address }) => address === 47).register, 'progbuf15');
+});
+
+test('each hart has its own registers, and the steps name it', () => {
+  const access = (register, write, data) => ({ k: 'access', register, write, data, op: write ? 2 : 1, answer: { op: 0, data }, from: 0, to: 0 });
+  const [put, load] = [[access('data0', true, 0x40800000), access('command', true, 0x231008)], access('command', true, 0x240000)];
+  const steps = (...items) => new Traffic().work.take([access('progbuf0', true, 0x42483), access('dmcontrol', true, 0x80000001), ...items]).map((one) => one.text);
+  assert.deepEqual(steps(...put, access('dmcontrol', true, 0x80010001), access('dmstatus', false, 0), load, access('dmcontrol', true, 1), access('dmstatus', false, 0), load),
+    ['request hart halt', 'write register s0 = 0x40800000', 'request hart 1 halt', 'read memory', 'select hart 0', 'read memory 0x40800000']);
+  // OpenOCD counts the harts with a number that no hart has.
+  assert.deepEqual(steps(access('dmcontrol', true, 0x03ffffc1), access('dmcontrol', false, 0x03ffffc1), access('dmcontrol', true, 1)).filter((text) => /select/.test(text)), []);
 });
 
 test('nothing from before a gap is used after it', () => {
