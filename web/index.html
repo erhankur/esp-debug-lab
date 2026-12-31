@@ -19,7 +19,8 @@
 <details><summary>Debugging side effects</summary>
 <p>These come from OpenOCD and its target scripts, so they are the same in every tool that uses OpenOCD.</p>
 <p>When OpenOCD connects, it halts the app for a moment to examine the chip. After each halt, the target script disables the watchdogs until the next reset.</p>
-<p>Ending the session resumes a halted target.</p></details>
+<p>Ending the session resumes a halted target.</p>
+<p>A reset clears all breakpoints in the chip. ESP Debug Lab sets your hardware breakpoints and watchpoints again. It removes the software ones from the list, since the reset loads the RAM anew.</p></details>
 <details><summary>Flash operations</summary>
 <p>Nearly every OpenOCD command works here, those that erase or write included. ESP Debug Lab writes nothing to flash unless you send such a command, and asks again before the usual ones.</p>
 <p>Use Reset and halt before them. OpenOCD runs a small program of its own in the chip's RAM and then puts the old content back, and a running app can lock that RAM.</p></details>

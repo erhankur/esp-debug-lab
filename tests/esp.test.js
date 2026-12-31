@@ -313,8 +313,10 @@ test('a session finds the chip, records commands and ends', async () => {
   assert.equal(await fits(jumps), null, 'the app is not loaded while the chip is in ROM');
 
   // The button of the board takes the USB port away for a moment. OpenOCD finds it again.
-  await ask('command', { id, command: 'reg a1 force' });
-  assert.equal((await ask('state', { id })).state.running, true);
+  for (const command of ['bp 0x42000000 2 hw', 'bp 0x40800dbe 2', 'reg a1 force']) await ask('command', { id, command });
+  const pressed = await ask('state', { id });
+  assert.deepEqual([pressed.state.running, pressed.points.list.map((one) => one.hard)], [true, [true]]);
+  assert.match(pressed.log.join(' '), /set 1 hardware trigger again.*removed 1 software breakpoint/);
   const after = await ask('command', { id, command: 'halt' });
   assert.ok(after.entries.length > 0 && after.entries.every((one) => !one.lost), 'the traffic is no longer recorded');
   // A pulled cable ends the session with a reason.
@@ -561,6 +563,10 @@ test('breakpoints are listed, checked and taken back', async () => {
   await ask('command', { id, command: 'rbp 0x40801000' });
   const hard = await ask('command', { id, command: 'bp 0x42000000 2 hw' });
   assert.deepEqual(hard.points.list.map((one) => one.hard), [false, true]);
+  // The reset has taken both out of the chip. Only the one in hardware can be set again.
+  const anew = await ask('command', { id, command: 'reset run' });
+  assert.deepEqual([anew.state.running, anew.points.list], [true, [{ hard: true, address: 0x42000000, size: 2 }]]);
+  assert.match(anew.output.map((one) => one.text).join(' '), /set 1 hardware trigger again.*removed 1 software breakpoint/);
 
   assert.equal((await ask('close', { id })).left, null);
   const last = fs.readFileSync(report, 'utf8');

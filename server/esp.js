@@ -13,6 +13,7 @@ const { OpenOcd, delay, freePort } = require('./openocd.js');
 const { CacheMonitor } = require('./cache.js');
 
 const hex = (value) => `0x${value.toString(16).padStart(8, '0')}`;
+const several = (number, what) => `${number} ${what}${number === 1 ? '' : 's'}`;
 const now = () => Number(process.hrtime.bigint() / 1000n);
 // The commands that OpenOCD's help lists. A command has as many words as its place in the
 // tree is deep, and what follows is its usage. Text belongs to the command above it.
@@ -152,6 +153,9 @@ class Esp extends OpenOcd {
     this.folder = fs.mkdtempSync(path.join(os.tmpdir(), 'esp-debug-lab-esp-'));
     this.state = { running: true, pc: null };
     this.points = { list: [], watched: 0, triggers: null };
+    this.watches = [];
+    this.yours = new Set(); // The addresses of those that a command of the reader has set.
+    this.hunt = null; // The search with a watchpoint of its own, see writer.js.
     this.traces = 0;
     this.counted = false; // Whether OpenOCD has counted the triggers of the chip.
     this.trace = null; // The file of the hardware trace that OpenOCD has started and not stopped.
@@ -251,10 +255,17 @@ class Esp extends OpenOcd {
     if (/Hart unexpectedly reset/.test(text)) {
       this.turned('reset');
       Object.assign(this, { fits: null, other: false });
-      // OpenOCD notices only at the stop that the reset has ended the trace.
-      this.ask(async () => {
-        if (this.trace) await this.settle((await this.record('esp riscv_trace stop')).failed);
-      }).catch(() => {});
+      if (this.hunt) this.hunt.lost = true;
+      // Each core says it.
+      if (!this.due) {
+        this.due = true;
+        this.ask(async () => {
+          this.due = false;
+          // OpenOCD notices only at the stop that the reset has ended the trace.
+          if (this.trace) await this.settle((await this.record('esp riscv_trace stop')).failed);
+          if (!this.hunt) for (const text of await this.recover()) this.note(text);
+        }).catch(() => {});
+      }
     }
     if (/RISC-V trace capture to .* was dropped|OpenOCD capture\. The capture is lost/.test(text)) this.trace = null;
     if (/Target halted, PC=/i.test(text)) this.state = { ...this.state, running: false };
@@ -332,8 +343,59 @@ class Esp extends OpenOcd {
     const watched = await this.within(this.send('wp'));
     const list = [...text.matchAll(/(Hardware|Software) breakpoint\(IVA\): addr=(0x\w+), len=0x(\w+)(?:, orig_instr=0x(\w+))?/g)]
       .map(([, kind, address, size, old]) => ({ hard: kind === 'Hardware', address: parseInt(address, 16), size: parseInt(size, 16), ...(old && { old: parseInt(old, 16) }) }));
-    this.points = { ...this.points, list, watched: watched.match(/address: 0x/g)?.length ?? 0 };
+    this.watches = [...watched.matchAll(/address: (0x\w+), len: 0x(\w+), r\/w\/a: (\w)/g)].map(([, address, size, way]) => ({ address: parseInt(address, 16), size: parseInt(size, 16), way }));
+    this.points = { ...this.points, list, watched: this.watches.length };
+    this.yours = new Set([...list, ...this.watches].map((one) => one.address).filter((one) => this.yours.has(one)));
     return this.points;
+  }
+
+  // A reset takes every breakpoint out of the chip, but OpenOCD keeps it in its list. The script `off`
+  // clears the list, and `on` sets those of the reader in hardware again. One in software has lost its
+  // place, since the code is loaded anew, and ESP-IDF sets one where the app crashed. To remove one in
+  // software, OpenOCD writes the old instruction, so what the RAM holds by now is put back.
+  // ESP-IDF can have locked the RAM, but not for the system bus.
+  anew() {
+    const { list } = this.points;
+    // OpenOCD moves a breakpoint into flash if no trigger is free, but not a watchpoint.
+    const hard = [...this.watches.map(({ address, size, way }) => ({ address, kind: 'wp', rest: `${size} ${way}` })),
+      ...list.filter((one) => one.hard).map(({ address, size }) => ({ address, kind: 'bp', rest: `${size} hw` }))];
+    const soft = list.filter((one) => !one.hard);
+    const mine = hard.filter((one) => this.yours.has(one.address));
+    const off = [
+      'set lab_set 0; set lab_off 0; set lab_bad 0',
+      ...hard.map((one) => `catch {r${one.kind} ${hex(one.address)}}`),
+      ...(soft.length ? ['catch {set order [riscv mem_access]; riscv mem_access sysbus progbuf}'] : []),
+      ...soft.map(({ address, size }) => `if {![catch {set now [read_memory ${hex(address)} 16 ${size / 2}]; rbp ${hex(address)}}]} {incr lab_off; `
+        + `if {$now ne {${size === 2 ? '0x9002' : '0x73 0x10'}} && [catch {write_memory ${hex(address)} 16 $now}]} {set lab_bad 1}}`),
+      ...(soft.length ? ['catch {eval riscv mem_access $order}'] : []),
+    ].join('; ');
+    const on = mine.map((one) => `if {![catch {${one.kind} ${hex(one.address)} ${one.rest}}]} {incr lab_set}`).join('; ');
+    return { off, on, mine: mine.map((one) => one.address), soft: soft.length };
+  }
+
+  // What the two scripts have done.
+  async done({ mine, soft }) {
+    const answer = await this.within(this.send('list $lab_set $lab_off $lab_bad'));
+    const [set, off, bad] = (/(\d+) (\d+) (\d+)\s*$/.exec(answer) ?? []).slice(1).map(Number);
+    return [
+      set && `ESP Debug Lab set ${several(set, 'hardware trigger')} again after the reset.`,
+      mine.length > set && `ESP Debug Lab could not set ${several(mine.length - set, 'hardware trigger')} again after the reset.`,
+      off && `ESP Debug Lab removed ${several(off, 'software breakpoint')}, since the reset loads the RAM anew.`,
+      soft > off && `ESP Debug Lab could not remove ${several(soft - off, 'software breakpoint')} after the reset.`,
+      bad && 'OpenOCD could not put the code in the RAM back, so the target stays halted. Press Reset and run.',
+    ].filter(Boolean);
+  }
+
+  // After a reset that this page did not do itself.
+  async recover() {
+    const { list, watched } = await this.lookForPoints();
+    if (list.length + watched === 0) return [];
+    const { running } = await this.look();
+    const anew = this.anew();
+    const { failed } = await this.record(`halt; ${anew.off}; ${anew.on}; if {${Number(running)} && !$lab_bad} {resume}`);
+    const said = failed ? ['ESP Debug Lab could not set the breakpoints again after the reset.'] : await this.done(anew);
+    await this.lookForPoints();
+    return said;
   }
 
   // OpenOCD writes an ebreak for a software breakpoint and does not look whether it got there.
@@ -373,7 +435,8 @@ class Esp extends OpenOcd {
   }
 
   // `return` in a script would look like a failure to `catch`, so scripts end with a value.
-  async record(command, shown = false) {
+  // Another `script` can run under the name of the command.
+  async record(command, shown = false, script = command) {
     const { level } = this;
     const details = level > 2;
     this.cache?.interrupt('a command was sent');
@@ -384,8 +447,8 @@ class Esp extends OpenOcd {
     this.lines.length = 0;
     const begin = now();
     this.asking = !shown;
-    this.command = command;
-    await this.within(this.begin(command), patience(command));
+    this.command = script;
+    await this.within(this.begin(script), patience(command));
     const end = now();
     await this.quiet();
     const lines = this.lines.splice(0);
@@ -571,14 +634,25 @@ class Esp extends OpenOcd {
 
   // Runs one command inside a turn, with everything that the page shows afterwards.
   async perform(command) {
-    const recorded = await this.verify(await this.record(command, true));
+    const { list, watched } = this.points;
+    const before = new Set([...list, ...this.watches].map((one) => one.address));
+    // An app that is to run gets its breakpoints before its first instruction.
+    const runs = /^reset(\s+run)?\s*$/.test(command);
+    const anew = /^reset(\s+(run|halt|init))?\s*$/.test(command) && list.length + watched > 0 ? this.anew() : null;
+    const recorded = await this.verify(await this.record(command, true, anew ? `${runs ? 'reset halt' : command}; ${anew.off}; ${anew.on}; ${runs ? 'resume' : 'set lab_end {}'}` : command));
+    // Other commands can reset the chip on their way, such as program_esp.
+    const said = !anew && /\breset\b|^program/.test(command) ? await this.recover() : anew && !recorded.failed ? await this.done(anew) : [];
+    recorded.output.push(...said.map((text) => ({ level: 'Info', text })));
     const [, level] = /^debug_level (\d)$/.exec(command) ?? [];
     if (level && !recorded.failed) this.level = Number(level);
     const chosen = /^targets \S/.test(command);
     if (chosen && !recorded.failed) this.ran = false;
     // Another core has registers of its own.
     const registers = chosen ? { registers: await this.listRegisters() } : {};
-    return { ...recorded, ...registers, state: await this.look(), points: await this.lookForPoints(), debugLevel: this.level, tracing: this.trace !== null, log: this.takeLog() };
+    const state = await this.look();
+    const points = await this.lookForPoints();
+    if (/^[bw]p\b/.test(command)) for (const { address } of [...points.list, ...this.watches]) if (!before.has(address)) this.yours.add(address);
+    return { ...recorded, ...registers, state, points, debugLevel: this.level, tracing: this.trace !== null, log: this.takeLog() };
   }
 
   nextTrace() {

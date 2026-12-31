@@ -50,11 +50,20 @@ const watch = (esp, at, { size = 4, reset = true, entry = null } = {}) => quietl
   if (esp.trace) throw new Error('Stop the hardware trace first.');
   // Its hits could not be told from those of the search.
   if ((await esp.lookForPoints()).watched) throw new Error('Remove the watchpoint that is set, such as with rwp, then start again.');
+  // The breakpoints of the reader would stop the app during the search, so they come back at its end.
+  const parked = reset && esp.points.list.length ? esp.anew() : { off: 'set lab_set 0', on: '', mine: [] };
   await halted(esp, false, async () => {
-    await tell(esp, reset ? 'reset halt' : 'halt');
-    if (entry !== null) await tell(esp, `bp ${hex(entry)} 2 hw; set bad [catch {resume; wait_halt 5000} said]; rbp ${hex(entry)}; if {$bad} {error $said}`);
-    await tell(esp, `wp ${hex(at)} ${size} w; if {[catch {resume} said]} {rwp ${hex(at)}; error $said}`);
+    await tell(esp, reset ? `reset halt; ${parked.off}` : 'halt');
+    try {
+      if (entry !== null) await tell(esp, `bp ${hex(entry)} 2 hw; set bad [catch {resume; wait_halt 5000} said]; rbp ${hex(entry)}; if {$bad} {error $said}`);
+      await tell(esp, `wp ${hex(at)} ${size} w; if {[catch {resume} said]} {rwp ${hex(at)}; error $said}`);
+    } catch (error) {
+      if (parked.on) await tell(esp, `catch {halt}; ${parked.on}`).catch(() => {});
+      for (const one of parked.mine) esp.yours.add(one);
+      throw error;
+    }
   });
+  esp.hunt = { ...parked, lost: false };
   esp.ran = true;
   await esp.look();
 });
@@ -67,6 +76,7 @@ const follow = (esp, at, wanted, size = 4) => quietly(esp, async () => {
   const read = `read_memory ${hex(at)} ${size * 8} 1`;
   let writes = 0;
   while (Date.now() < end) {
+    if (esp.hunt?.lost) throw new Error('The target was reset, so the search has ended. Start it again.');
     const { running, core, pc } = await esp.look();
     if (running) {
       // OpenOCD looks at the chip ten times a second only.
@@ -97,7 +107,11 @@ const follow = (esp, at, wanted, size = 4) => quietly(esp, async () => {
 const leave = (esp, at, go = false) => quietly(esp, async () => {
   const { running } = await esp.look();
   const runs = running || (go && /^(watchpoint|single-step)$/.test(await tell(esp, '[target current] debug_reason')));
-  await tell(esp, `${running ? 'halt; ' : ''}rwp ${hex(at)}${runs ? '; resume' : ''}`);
+  const { on = '', mine = [], lost } = esp.hunt ?? {};
+  esp.hunt = null;
+  await tell(esp, `${running ? 'halt; ' : ''}rwp ${hex(at)}; ${on}${runs ? '; resume' : ''}`);
+  for (const one of mine) esp.yours.add(one);
+  if (lost) for (const text of await esp.recover()) esp.note(text);
   if (runs) esp.ran = true;
   await esp.look();
 });

@@ -38,6 +38,7 @@ let pc = '0x40800dbe';
 let turns = {};
 let last = '';
 // The breakpoints. Only memory below flash takes the ebreak of a software one.
+let counts = '';
 let points = [];
 let core = 0; // The one that is shown, if there is more than one.
 let tracing = null; // The file of the hardware trace.
@@ -118,6 +119,16 @@ function answer(text) {
     kind = command.endsWith('4') ? 'details' : 'timing';
     return '0 ';
   }
+  // A reset with breakpoints is a script, which takes them all out and sets some again.
+  if (/set lab_set 0/.test(text)) {
+    const kept = points.filter((one) => !text.includes(`rbp ${one.at}`));
+    const set = [...text.matchAll(/catch \{bp (\w+) (\d) hw\}/g)].map(([, at, size]) => ({ at, size, hard: true }));
+    counts = `${set.length} ${points.filter((one) => !one.hard && !kept.includes(one)).length} 0`;
+    points = [...kept, ...set];
+    state = /; resume\}|\{1 && !\$lab_bad/.test(text) ? 'running' : 'halted';
+    return '0 ';
+  }
+  if (/list \$lab_set/.test(text)) return `0 ${counts}`;
   if (command === 'reg a1 force') {
     log = fs.openSync('/dev/null', 'w');
     state = 'running';
