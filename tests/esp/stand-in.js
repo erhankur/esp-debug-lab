@@ -119,7 +119,14 @@ function answer(text) {
     return '0 ';
   }
   if (command === 'reg a1 force') {
-    fs.writeSync(2, 'Error: libusb_bulk_write error: LIBUSB_ERROR_IO\n');
+    log = fs.openSync('/dev/null', 'w');
+    state = 'running';
+    fs.writeSync(2, 'Error: libusb_bulk_write error: LIBUSB_ERROR_IO\nInfo : esp_usb_jtag: Device found. Base speed 24000KHz, div range 1 to 255\nInfo : [esp32c5] Hart unexpectedly reset!\n');
+    return '0 ';
+  }
+  const again = /^.*espusbjtag log \{(.*?)\}/.exec(text);
+  if (again) {
+    log = fs.openSync(again[1], 'w');
     return '0 ';
   }
   if (command === 'reg a0 force') {
@@ -145,7 +152,7 @@ function answer(text) {
   const [, trace, file] = /^esp riscv_trace (info|start loop|stop|dump) ?(.*)$/.exec(command) ?? [];
   if (trace === 'info') return `0 trace snapshot${process.env.STAND_IN_PANIC ? ', capture reason panic' : ''}${tracing ? '\nOpenOCD capture: loop' : ''}`;
   if (trace && process.env.STAND_IN_AUTOSTART && trace !== 'dump') return '1 RISC-V trace start/stop is disabled in firmware (ESP_RISCV_TRACE_AUTOSTART).';
-  if (trace === 'start loop' && process.env.STAND_IN_LOCKED) return '1 Failed to write stub jumper!';
+  if (trace === 'start loop' && process.env.STAND_IN_LOCKED) return '1 Failed to write memory (addr=0x40802750) progbuf=failed (progbuf startup failed)\nFailed to write stub jumper!';
   if (trace === 'start loop' && process.env.STAND_IN_UNTRACED) return '1 Debug stubs table not found. Reset the target with OpenOCD connected.';
   if (trace === 'start loop') tracing = file;
   if (trace === 'stop' && process.env.STAND_IN_UNSTOPPED) return '1 RISC-V trace stop failed';

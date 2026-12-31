@@ -122,7 +122,7 @@ const usbGone = /LIBUSB_ERROR_(NO_DEVICE|IO|PIPE|NOT_FOUND)|usb (sent|received) 
 const portGone = /failed to revive USB/;
 
 // OpenOCD puts a small program into the RAM of the app for a trace. ESP-IDF allows that only if a debugger was there at boot.
-const locked = (answer) => (/Failed to write stub jumper/.test(answer) ? 'The app was started without the debugger, so ESP-IDF protects its code against writes. Press Reset and run, then start the trace again.' : null);
+const locked = (answer) => (/progbuf=failed[^]*Failed to write stub jumper/.test(answer) ? 'OpenOCD could not write its trace code into the RAM of the app. ESP-IDF protects this RAM if the app was started without the debugger. Press Reset and run, then start the trace again.' : null);
 
 // All cores halt together, and OpenOCD goes on to show the one it had. After the chip ran, this
 // goes to the core that hit the breakpoint, or else to the first one. A core that somebody chose
@@ -163,7 +163,7 @@ class Esp extends OpenOcd {
     const port = await freePort();
     const started = now();
     // OpenOCD waits until somebody reads its adapter log, so the reader comes first.
-    const pipe = path.join(this.folder, 'usb');
+    const pipe = this.pipe = path.join(this.folder, 'usb');
     execFileSync('/usr/bin/mkfifo', ['-m', '600', pipe]);
     // A file is read on another thread, which can be late on a busy computer. A socket is read
     // here, so what is in the pipe comes before the next turn. Open for both ways, it has no end.
@@ -204,7 +204,8 @@ class Esp extends OpenOcd {
       + 'set facts "[lsearch $out $tap] [llength $out] $dogs"'));
     const [, place, taps, body] = /^0 (-?\d+) (\d+) ?(.*)$/s.exec(facts) ?? [];
     this.watchdogs = [...new Set([...(body ?? '').matchAll(/\bmww\s+(0x[0-9a-f]+)/gi)].map((one) => parseInt(one[1], 16)))];
-    this.traffic = new Traffic({ lead: Math.max(0, Number(place ?? 0)), tail: Math.max(0, Number(taps ?? 1) - Number(place ?? 0) - 1), watchdogs: this.watchdogs });
+    this.wires = { lead: Math.max(0, Number(place ?? 0)), tail: Math.max(0, Number(taps ?? 1) - Number(place ?? 0) - 1), watchdogs: this.watchdogs };
+    this.traffic = new Traffic(this.wires);
     const text = this.lines.map((one) => one.text).join('\n');
     this.version = /^Open On-Chip Debugger (.+)$/m.exec(text)?.[1] ?? null;
     // The bridge does not follow the speed that OpenOCD sets, so its own speed counts.
@@ -244,13 +245,27 @@ class Esp extends OpenOcd {
   // Changes that nobody asked for, such as a breakpoint of the program or a reset.
   hear(text, t) {
     this.lines.push({ t, text });
-    if ((this.builtin ? portGone : usbGone).test(text)) this.fail('The USB connection to the chip was lost. Check the cable, then start the session again.');
+    if (portGone.test(text) || (!this.builtin && usbGone.test(text))) this.fail('The USB connection to the chip was lost. Check the cable, then start the session again.');
+    if (this.traffic && /esp_usb_jtag: Device found/.test(text)) this.ask(() => this.logAgain()).catch(() => {});
+    // The app runs from its start, and it can be another one.
+    if (/Hart unexpectedly reset/.test(text)) {
+      this.turned('reset');
+      Object.assign(this, { fits: null, other: false });
+    }
     if (/RISC-V trace capture to .* was dropped|OpenOCD capture\. The capture is lost/.test(text)) this.trace = null;
     if (/Target halted, PC=/i.test(text)) this.state = { ...this.state, running: false };
     // OpenOCD counts them once, when it first needs one.
     const [, triggers] = /Found (\d+) triggers/.exec(text) ?? [];
     if (triggers) this.points = { ...this.points, triggers: Number(triggers) };
     if (this.lines.length > 200000) this.lines.splice(0, 100000);
+  }
+
+  // OpenOCD has opened the port again after a reset, but not the log of its traffic. Between two
+  // commands the TAPs are in the same state as at the start, so the traffic can be read from there.
+  async logAgain() {
+    this.collect();
+    await this.within(this.send(`espusbjtag log {${this.pipe}}`));
+    this.traffic = new Traffic(this.wires);
   }
 
   // The OpenOCD log shows what OpenOCD would print without this page. What the page asks for
@@ -609,8 +624,7 @@ class Esp extends OpenOcd {
       if ((await this.look()).running) return { state: this.state, registers: [] };
       // A debugger that was killed leaves its breakpoints in the chip, where nobody sees them. OpenOCD
       // clears those when it counts the triggers, and keeps the ones of the app.
-      if (!this.counted) await this.record('foreach one [target names] { catch {$one riscv reserve_trigger} }');
-      this.counted = true;
+      if (!this.counted) this.counted = !(await this.record('foreach one [target names] { $one riscv reserve_trigger }')).failed;
       // A pc that was set by hand can point at a peripheral, which must not be read unasked.
       const { refuse, ask } = EspMap.check(this.target, 'hw', this.state.pc ?? 0, 4);
       const fetchable = this.state.pc !== null && !refuse && !ask;

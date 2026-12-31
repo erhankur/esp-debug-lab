@@ -314,7 +314,9 @@ test('a session finds the chip, records commands and ends', async () => {
 
   // The button of the board takes the USB port away for a moment. OpenOCD finds it again.
   await ask('command', { id, command: 'reg a1 force' });
-  assert.equal((await ask('state', { id })).status, 200);
+  assert.equal((await ask('state', { id })).state.running, true);
+  const after = await ask('command', { id, command: 'halt' });
+  assert.ok(after.entries.length > 0 && after.entries.every((one) => !one.lost), 'the traffic is no longer recorded');
   // A pulled cable ends the session with a reason.
   await ask('command', { id, command: 'reg a0 force' });
   const lost = await ask('state', { id });
