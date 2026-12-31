@@ -52,10 +52,10 @@ const watch = (esp, at, { size = 4, reset = true, entry = null } = {}) => quietl
   if ((await esp.lookForPoints()).watched) throw new Error('Remove the watchpoint that is set, such as with rwp, then start again.');
   // The breakpoints of the reader would stop the app during the search, so they come back at its end.
   const parked = reset && esp.points.list.length ? esp.anew() : { off: 'set lab_bad 0', on: '', mine: [], soft: 0 };
-  await halted(esp, false, async () => {
+  const good = await halted(esp, false, async () => {
     await tell(esp, reset ? `reset halt; ${parked.off}` : 'halt');
+    if (reset && await tell(esp, 'set lab_bad') !== '0') return false;
     try {
-      await tell(esp, 'if {$lab_bad} {error {OpenOCD could not put the code in the RAM back. Press Reset and run, then start again.}}');
       if (entry !== null) await tell(esp, `bp ${hex(entry)} 2 hw; set bad [catch {resume; wait_halt 5000} said]; rbp ${hex(entry)}; if {$bad} {error $said}`);
       await tell(esp, `wp ${hex(at)} ${size} w; if {[catch {resume} said]} {rwp ${hex(at)}; error $said}`);
     } catch (error) {
@@ -63,7 +63,9 @@ const watch = (esp, at, { size = 4, reset = true, entry = null } = {}) => quietl
       for (const one of parked.mine) esp.yours.add(one);
       throw error;
     }
+    return true;
   });
+  if (!good) throw new Error('OpenOCD could not put the code in the RAM back, so the target stays halted. Press Reset and run, then start again.');
   esp.hunt = { ...parked, lost: false };
   esp.ran = true;
   await esp.look();

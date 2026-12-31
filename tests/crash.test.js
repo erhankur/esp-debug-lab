@@ -216,15 +216,20 @@ test('the search goes on until a write that is wanted, or until the app stops', 
 });
 
 test('a watch that cannot begin leaves the chip as it was', async () => {
-  const run = async ({ running, watched = 0, fails = 'none' }) => {
+  const run = async ({ running, watched = 0, fails = 'none', bad = null }) => {
     const sent = [];
     const esp = {
       ask: (work) => work(), within: (one) => one, collect() {}, lookForPoints: async () => ({ watched }), look: async () => ({ running }),
-      send: async (text) => { sent.push(/\{\[catch \{(.*)\} said\]\} \{ error/.exec(text)[1]); return text.includes(fails) ? '1 no' : '0 '; },
+      points: { list: [{}] }, anew: () => ({ off: 'off', on: 'on', mine: [], soft: 1 }),
+      send: async (text) => { sent.push(/\{\[catch \{(.*)\} said\]\} \{ error/.exec(text)[1]); return text.includes(fails) ? '1 no' : `0 ${text.includes('{set lab_bad}') ? bad : ''}`; },
     };
-    return [await watch(esp, 0x40801010, { reset: false }).then(() => 'on', (error) => error.message), sent.at(-1)];
+    return [await watch(esp, 0x40801010, { reset: bad !== null }).then(() => 'on', (error) => error.message), sent.at(-1)];
   };
-  assert.match((await run({ running: true }))[0], /^on$/);
+  assert.match((await run({ running: true, fails: 'lab_bad' }))[0], /^on$/, 'only a reset sets that variable');
+  assert.match((await run({ running: true, bad: 0 }))[0], /^on$/);
+  const [said, last] = await run({ running: true, bad: 1 });
+  assert.match(said, /stays halted/);
+  assert.equal(last, 'set lab_bad', 'the app must not run with damaged code');
   assert.equal((await run({ running: true, fails: ' w;' }))[1], 'resume');
   assert.match((await run({ running: false, fails: ' w;' }))[1], /^wp /);
   assert.deepEqual(await run({ running: true, watched: 1 }), ['Remove the watchpoint that is set, such as with rwp, then start again.', undefined]);
