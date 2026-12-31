@@ -18,7 +18,7 @@ const SessionFile = {};
   const spoken = ['command', 'at', 'failed', 'output'];
 
   const traceParts = ['about', 'calls', 'code'];
-  const crashParts = ['from', 'tool', 'text', 'info', 'trace', 'left', 'damage', 'by', 'heap', 'waits', 'spoiled', 'smashed', 'stacks', 'objects'];
+  const crashParts = ['from', 'tool', 'text', 'info', 'trace', 'left', 'damage', 'by', 'heap', 'waits', 'spoiled', 'smashed', 'stacks', 'objects', 'signs', 'watchdog'];
   const codeParts = ['tasks', 'functions'];
   const profileParts = ['about', 'hot', 'problem'];
   const paths = { commands: 'commands.json', log: 'openocd.log', uart: 'uart.jsonl', crash: 'crash.json', code: 'crash-code.json', core: 'coredump.elf', raw: 'trace/001.esptrace', trace: 'trace/001.json', profile: 'trace/profile.json', flame: 'trace/profile.speedscope.json', cache: 'cache.json', spots: 'cache-hotspots.json', variables: 'variables.json', heap: 'heap.json', ram: 'heap-ram.bin', changes: 'changes.json' };
@@ -194,6 +194,14 @@ const SessionFile = {};
     items: maybe((items) => texts(items) && items.every((it) => /^([0-9a-f]{2})+$/.test(it))) })
     && [one.senders, one.receivers].every((each) => Array.isArray(each) && each.every(isPlace)));
 
+  const areSome = (all, good) => Array.isArray(all) && all.length > 0 && all.every((one) => isObject(one) && has(one, good));
+  const watched = { task: maybe(isText), user: maybe(isText), core: maybe(isCount), own: maybe(isCount), priority: maybe(isCount), ticks: maybe(isCount), state: maybe(isText), name: maybe(isText), file: maybe(isText), line: maybe(isCount),
+    look: maybe((look) => Array.isArray(look) && look.length === 2 && look.every(isCount)) };
+  const isWatchdog = (one) => isObject(one) && areSome(one.running, watched)
+    && (one.kind === 'task' ? areSome(one.late, watched) && maybe(texts)(one.ready) : one.kind === 'interrupt' && ['critical', 'interrupt', 'off'].includes(one.inside));
+  const isSigns = (one) => isObject(one) && has(one, { watchdog: maybe(isWatchdog), unsaved: maybe((it) => isObject(it) && ['space', 'none', 'kept', 'failed'].includes(it.kind) && maybe(isCount)(it.size)),
+    reset: maybe((it) => isObject(it) && ['lockup', 'power', 'cut', 'watchdog'].includes(it.kind) && isText(it.name) && isCount(it.times) && texts(it.pcs)) });
+
   // The tasks of a crash and the code of their calls.
   function checkCode(one) {
     need(isObject(one));
@@ -278,7 +286,7 @@ const SessionFile = {};
     list(heard, (one) => isObject(one) && Number.isFinite(one.t) && isText(one.text));
     const uart = heard.map(({ t, text }) => ({ t, text }));
     const [said = null] = known.crash.map(([, text]) => parse(text));
-    need(said === null || (isObject(said) && (said.from === 'heap' ? isDamage(said.damage) : said.from === 'halt' ? isText(said.tool) : sources.includes(said.from) && isText(said.tool) && isText(said.text)) && has(said, { damage: maybe(isDamage), heap: maybe(isSaved), waits: maybe(isWaits), spoiled: maybe(isSpoiled), smashed: maybe((one) => isObject(one) && has(one, { task: isText, at: isCount, value: isCount })), stacks: maybe(isStacks), objects: maybe(isObjects), by: maybe((one) => [one].flat().every(isWriter)), info: maybe(isText), left: maybe(isCount), trace: maybe((value) => ['used', 'unused', 'open', 'none'].includes(value)) })));
+    need(said === null || (isObject(said) && (said.from === 'heap' ? isDamage(said.damage) : said.from === 'halt' ? isText(said.tool) : said.from === 'log' ? isSigns(said.signs) : sources.includes(said.from) && isText(said.tool) && isText(said.text)) && has(said, { damage: maybe(isDamage), heap: maybe(isSaved), waits: maybe(isWaits), spoiled: maybe(isSpoiled), smashed: maybe((one) => isObject(one) && has(one, { task: isText, at: isCount, value: isCount })), stacks: maybe(isStacks), objects: maybe(isObjects), signs: maybe(isSigns), watchdog: maybe(isWatchdog), by: maybe((one) => [one].flat().every(isWriter)), info: maybe(isText), left: maybe(isCount), trace: maybe((value) => ['used', 'unused', 'open', 'none'].includes(value)) })));
     const only = (kind) => {
       need(known[kind].length < 2);
       return known[kind][0]?.[1];

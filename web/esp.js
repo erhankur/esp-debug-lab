@@ -1866,6 +1866,26 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
 
   // Why the app crashed. The core dump that the app printed comes first, then the halted chip.
   let crashed = null;
+  let awaited = null; // The first instruction of the panic handler, while a crash is awaited there, and whether the breakpoint is the reader's own.
+  // A lockup leaves nothing behind, so the app runs again and halts before the panic handler does anything.
+  async function awaitCrash() {
+    const { address } = await ask('handler', { id: session.id });
+    const own = points.list.some((one) => one.address === address);
+    for (const command of ['reset halt', ...(own ? [] : [`bp ${DebugWords.hex(address)} 2 hw`]), 'resume']) {
+      const { failed } = await carryOut(command);
+      if (failed) throw new Error(`OpenOCD could not run ${command}. The Command console says why.`);
+    }
+    awaited = { address, own };
+    sayCrash('The app runs until the next exception, and is explained then.');
+    if (!state.running) setTimeout(caught);
+  }
+  async function caught() {
+    if (!session || busy || state?.running !== false || state.pc !== awaited?.address) return;
+    const { address, own } = awaited;
+    awaited = null;
+    if (!own) await operate(`rbp ${DebugWords.hex(address)}`);
+    $('crash-now').click();
+  }
   let hunting = false; // Whether the code that damaged the heap is still wanted.
   // The app runs again until it does the same damage. Each call to the server is one short piece of that.
   async function findWriter(of, task) {
@@ -1914,7 +1934,8 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   }
   $('crash-stop').addEventListener('click', () => { hunting = false; });
   $('crash-found').addEventListener('click', (event) => {
-    const { writer, at, heap, look } = event.target.closest('button')?.dataset ?? {};
+    const { writer, at, heap, look, before: early } = event.target.closest('button')?.dataset ?? {};
+    if (early !== undefined) during(awaitCrash);
     if (look) lookAt(...look.split(',').map(Number));
     const wanted = [writer, Number(at)];
     if (writer && field) field.wanted = wanted;
@@ -1939,14 +1960,18 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     $('crash').scrollTop = 0;
     // The old answer goes at once, so that the next one is seen to be new.
     drawCrash(null);
+    // What the app printed says why it restarted, also without its ELF file.
+    const { signs, ...printed } = Crash.find(uart.contents()) ?? {};
+    if (signs) drawCrash({ from: 'log', signs });
     if (fits === undefined) return sayCrash('Add the matching application ELF first. It resolves the symbols and source lines.', true);
     sayCrash('Looking at the crash. This can take some seconds.');
     try {
-      const { core, ...found } = await ask('crash', { id: session.id, ...Crash.find(uart.contents()), old: !uart.listening() });
-      drawCrash({ ...found, ...(core && { core: bytesOf(core) }) });
+      const { core, ...found } = await ask('crash', { id: session.id, ...printed, old: !uart.listening() });
+      // A halted target tells of its own crash, and the printed one can be older.
+      drawCrash({ ...found, ...(signs && !['chip', 'heap'].includes(found.from) && { signs }), ...(core && { core: bytesOf(core) }) });
       sayCrash();
     } catch (error) {
-      sayCrash(error.message, true);
+      sayCrash(error.message, !signs);
       // The page has to know if the session is over.
       if (error.over) throw error;
     }
@@ -1957,7 +1982,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   function sayCrash(text = 'From the core dump in the UART console, or else from the halted target, with the tools of ESP-IDF.', bad = false) {
     $('crash-how').textContent = text;
     $('crash-how').classList.toggle('bad', bad);
-    $('crash-elf').hidden = field ? crashed !== null : !(bad && (fits === undefined || fits === false));
+    $('crash-elf').hidden = field ? crashed !== null && !(crashed.from === 'log' && field.panic.panic) : !(bad && (fits === undefined || fits === false));
   }
   sayCrash();
 
@@ -2082,6 +2107,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     seen = before = null;
     points = noPoints;
     yours = new Set();
+    awaited = null;
     memory = null;
     meant = new Set();
     drawMemory();
@@ -2142,6 +2168,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
         $('happened').innerHTML = headline('Now', '', [null, coded(`${why}, at ${place()}.`)]);
       } else if (state.running) forget();
       if (halted || unseen || started) drawChip();
+      if (halted) caught();
     } catch (error) {
       if (session === mine && !busy) report(error);
     } finally {
@@ -2162,6 +2189,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       drawLive();
     }
     points = noPoints;
+    awaited = null;
     drawChip();
     drawButtons();
   }
@@ -2309,22 +2337,26 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     $('elf-name').textContent = 'Add application ELF';
     document.title = `${file.name}, ${kind}`;
     $('happened').innerHTML = headline(panic ? 'Crash log' : 'Core dump', '', [null, `${escape(file.name)}`]);
-    $('next').innerHTML = headline('Next', '', [null, 'Add the ELF file of the app that made it. It must be from the same build.']);
+    const more = !panic || panic.panic; // A log can have only the reset reasons.
+    $('next').innerHTML = more ? headline('Next', '', [null, 'Add the ELF file of the app that made it. It must be from the same build.']) : '';
     $('tab-crash').hidden = false;
-    sayCrash('Add the matching application ELF to resolve the symbols and source lines.');
+    if (panic?.signs) drawCrash({ from: 'log', signs: panic.signs });
+    sayCrash(more ? 'Add the matching application ELF to resolve the symbols and source lines.' : 'From what the target printed.');
     drawButtons();
     tab('crash');
   }
 
   async function explainDump(file) {
-    drawCrash(null);
+    if (field.panic && !field.panic.panic) throw new Error('This log has no registers and no stack of a crash, so the ELF file cannot explain more.');
+    const { signs } = field.panic ?? {};
+    drawCrash(signs ? { from: 'log', signs } : null);
     field.app = file;
     $('keep').hidden = true;
     $('elf-name').textContent = file.name;
     sayCrash('Looking at the crash. This can take some seconds.');
     try {
       const { core, chip, place, ...found } = await ask('dump', new Uint8Array(await new Blob([field.bytes, file]).arrayBuffer()), `?size=${field.bytes.length}&name=${encodeURIComponent(file.name)}${field.panic ? '&panic' : ''}`);
-      drawCrash({ ...found, ...(core && { core: bytesOf(core) }) });
+      drawCrash({ ...found, ...(signs && { signs }), ...(core && { core: bytesOf(core) }) });
       const target = chip ?? field.panic?.chip;
       if (target) $('name').textContent = target.toUpperCase().replace(/^ESP32(?=.)/, 'ESP32-');
       $('next').innerHTML = '';

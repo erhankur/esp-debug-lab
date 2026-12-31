@@ -54,6 +54,7 @@ function transfer(one) {
 }
 
 // Writes what was recorded between the beginning and the end of a command.
+let first = '0';
 function replay(command) {
   const { commands, entries, log: lines } = recordings[kind];
   const all = commands.filter((one) => one.command === command);
@@ -89,7 +90,11 @@ function answer(text) {
     const half = points.some((one) => !one.hard && one.at === pc) ? '0x9002' : '0xa001';
     return `0 ${/foreach one \{(.*?)\}/.exec(text)[1].split(' ').map((name, index) => `${name} (/32): ${name === 'pc' ? pc : registers.get(name) ?? `0x${(index * 0x1111).toString(16).padStart(8, '0')}`}\n`).join('\n')}code ${half} 0x1141`;
   }
-  if (text.includes('get_reg {pc')) return `0 ${['0', process.env.STAND_IN_LIVE ?? ''].map((pc) => `core ${pc && Array.from({ length: 32 }, (_, index) => `x${index} ${index ? '0x40803180' : pc}`).join('\n')}`).join('\n')}`;
+  if (text.includes('get_reg {mepc')) {
+    first = '0x0'; // From here on the first core has registers too.
+    return '0 mepc 0x40800dbc mcause 0x30000005 mtval 0x72657465';
+  }
+  if (text.includes('get_reg {pc')) return `0 ${[first, process.env.STAND_IN_LIVE ?? ''].map((pc) => `core ${pc && Array.from({ length: 32 }, (_, index) => `x${index} ${index ? '0x40803180' : pc}`).join('\n')}`).join('\n')}`;
   // The two scripts of the search for hotspots. In every other sample the cache misses much.
   if (text.includes('debug_reason')) {
     const from = [100, 0, 0, 0, 0, 100, 0, 0, 0, 0];
@@ -276,6 +281,7 @@ net.createServer((socket) => {
       if (text.includes('capture {resume}') && process.env.STAND_IN_HALTS) {
         setTimeout(() => {
           state = 'halted';
+          if (process.env.STAND_IN_HALTS === 'point') pc = points[0].at;
           if (process.env.STAND_IN_HALTS === 'crash') points = [{ at: pc, size: '4', hard: true }]; // ESP-IDF does this where the app crashed.
           socket.write('type target_event event halted\r\n\x1atype target_state state halted\r\n\x1a');
         }, 100);

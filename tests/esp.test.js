@@ -372,7 +372,7 @@ const notesOf = (core) => {
 test('a crash is explained from the halted target, or else from what the app printed', async () => {
   const base32 = 0x40800000;
   const ram = Buffer.alloc(0x60000);
-  const names = [['g_exc_frames', base32 + 0x100, 8], ['pxCurrentTCBs', base32 + 0x110, 8], ['port_uxInterruptNesting', base32 + 0x118, 8], ['g_esp_riscv_trace_snapshot', base32 + 0x200]];
+  const names = [['g_exc_frames', base32 + 0x100, 8], ['pxCurrentTCBs', base32 + 0x110, 8], ['port_uxInterruptNesting', base32 + 0x118, 8], ['g_esp_riscv_trace_snapshot', base32 + 0x200], ['g_twdt_isr', base32 + 0x130, 1]];
   const frame = 0x2000;
   ram.writeUInt32LE(0x40800dbe, frame);
   const code = Array(8).fill([0x01, 0xa0]).flat();
@@ -468,6 +468,11 @@ test('a crash is explained from the halted target, or else from what the app pri
       stack: [{ pc: 0x40800dbc, ...place, at: 0x40800dbc }], last: [{ pc: 0x40800dbc, ...place, label: 'app_main() called 0x40000010', at: 0x40800dbc }, { pc: 0x40800dbe, ...place, label: 'app_main() called 0x40000020', at: 0x40800dbe }] });
     write(true, 0);
     assert.match((await ask('crash', { id })).error, /before its first task/);
+    // The task watchdog leaves a flag, since its cause is 0.
+    ram[0x130] = 1;
+    write(true);
+    assert.match((await ask('crash', { id })).text, /^Crash: Task watchdog got triggered$/m);
+    ram[0x130] = 0;
     // A chip that was only halted has not crashed.
     write(false);
     assert.match((await ask('crash', { id })).error, /not halted in a crash/);
@@ -480,6 +485,12 @@ test('a crash is explained from the halted target, or else from what the app pri
     const printed = createHash('sha256').update(elf).digest('hex').slice(0, 9);
     assert.equal((await ask('crash', { id, panic, printed })).text, '#0  0x42000000 in broken ()\nCore  0 register dump:');
     assert.match((await ask('crash', { id, panic, printed: 'fffffffff' })).error, /another app/);
+    // Before the first instruction of the panic handler nothing is saved, and the CPU still has all of it.
+    assert.match((await ask('handler', { id })).error, /no panic handler/);
+    await fetch(`${base}/api/esp/elf?id=${id}&name=app.elf`, { method: 'POST', headers: { Origin: base, 'X-Lab-Key': 'test' }, body: makeElf('_panic_handler', 0x40800dbe, code, null, {}, names) });
+    assert.equal((await ask('handler', { id })).address, 0x40800dbe);
+    const caught = await ask('crash', { id });
+    assert.deepEqual([caught.from, caught.text.split('\n')[0]], ['chip', 'Crash: <b>core</b> at 0x40800dbc'], caught.error);
     await ask('close', { id });
   } finally {
     for (const one of ['STAND_IN_CRASH', 'STAND_IN_TASKS', 'STAND_IN_LIVE', 'ESP_DEBUG_LAB_PYTHON']) delete process.env[one];

@@ -11,9 +11,10 @@ const CacheCounters = require('../web/cache-counters.js');
 const { CacheMonitor } = require('./cache.js');
 const VariableView = require('../web/variable-view.js');
 const { VariableMonitor, choose, valueOf, variableOf, withNames } = require('./variables.js');
-const { chipOf, coreOf, ramCore, ramIn, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
+const { causeOf, chipOf, coreOf, ramCore, ramIn, readBlocks, readDump, readPanic, readTasks, traceOf } = require('./crash.js');
 const { allocatorWords, damageOf, earlier, findOwners, freedTwice, linked, readHeaps, savedHeap, savedPlaces, spoils } = require('./heap.js');
 const { circlesOf, readWaits } = require('./waits.js');
+const { readWatchdog } = require('./watchdog.js');
 const { readObjects } = require('./objects.js');
 const { damagedTasks, lostReturn, stacksOf, taskPlaces } = require('./tcb.js');
 const { follow, leave, watch, words } = require('./writer.js');
@@ -230,7 +231,8 @@ function createEsp(place) {
   async function explainSaved(dump, symbols) {
     const { calls, ...report } = await readDump(dump);
     const core = Buffer.from(report.core, 'base64');
-    const { tasks = [], heap: layout, objects: fields } = await readTasks({ ...dump, core });
+    const more = await readTasks({ ...dump, core });
+    const { tasks = [], heap: layout, objects: fields } = more;
     const pieces = ramIn(core);
     const crashed = report.tasks.find((one) => one.crashed);
     const heap = savedHeap(pieces, symbols, tasks, layout, {
@@ -250,7 +252,8 @@ function createEsp(place) {
     const stacks = stacksOf(tasks, pieces);
     const waits = readWaits(tasks, pieces, symbols, { ...report, functions });
     const objects = readObjects(tasks, pieces, symbols, fields, { ...report, functions });
-    return { ...report, ...(heap && { heap }), functions, ...(waits.length && { waits }), ...(spoiled.length && { spoiled }), ...(smashed && { smashed }), ...(stacks.length && { stacks }), ...(objects.length && { objects }) };
+    const watchdog = readWatchdog(more, { ...report, functions });
+    return { ...report, ...(heap && { heap }), ...(watchdog && { watchdog }), functions, ...(waits.length && { waits }), ...(spoiled.length && { spoiled }), ...(smashed && { smashed }), ...(stacks.length && { stacks }), ...(objects.length && { objects }) };
   }
 
   // Where the search for who did it can watch, as a core dump shows it.
@@ -457,6 +460,16 @@ function createEsp(place) {
       }
     },
 
+    // Where the panic handler begins. A lockup never gets past its first instructions.
+    async handler({ id }) {
+      const found = current(id);
+      if (!found.elf) throw refuse('Add the matching application ELF first. It says where the panic handler is.');
+      if (await compare(found) === false) throw refuse('This ELF file is not from the app on the chip. Choose the ELF file of the build that is flashed.');
+      const address = addressOf(found.symbols, '_panic_handler');
+      if (address === null) throw refuse('This ELF file has no panic handler of ESP-IDF.');
+      return { address };
+    },
+
     // Why the app crashed. The core dump that the app printed is the best, and the page brings it.
     // Without one a chip that stands still in the crash is read, and last come the printed registers.
     // `old` says that nobody listens to the port now, so the dump can be that of an earlier crash.
@@ -481,7 +494,11 @@ function createEsp(place) {
         const { core, left } = coreOf(halted, symbols, hash, trace, more);
         const memory = { ...halted, sps: halted.live.map((one) => one?.readUInt32LE(8) ?? null) };
         const report = await explain({ folder, elf, chip, core }, symbols);
-        const twice = freedAgain.test(report.text) ? halted.ram.readUInt32LE(halted.frame - halted.address + 8) : null;
+        // Without a core dump the tool cannot name these two.
+        const flag = addressOf(symbols, 'g_twdt_isr') - halted.address;
+        if (halted.cause !== undefined) report.text = report.text.replace(/^Crash: not available$/m, `Crash: ${causeOf(halted)}`);
+        else if (halted.ram[flag]) report.text = report.text.replace(/^Crash: .*$/m, 'Crash: Task watchdog got triggered').replace(/, bad address 0x[0-9a-f]+$/m, '');
+        const twice = freedAgain.test(report.text) && halted.frame ? halted.ram.readUInt32LE(halted.frame - halted.address + 8) : null;
         const damage = await damaged(found, memory, core, more, twice);
         const pieces = [{ address: halted.address, bytes: halted.ram }];
         const stacks = stacksOf(more.tasks ?? [], pieces);
@@ -494,7 +511,8 @@ function createEsp(place) {
         found.places.return = returnPlaces(smashed);
         const waits = readWaits(more.tasks ?? [], pieces, symbols, report);
         const objects = objectsOf(found, memory, more, report);
-        return { from: 'chip', ...report, ...(waits.length && { waits }), ...(stacks.length && { stacks }), ...(spoiled.length && { spoiled }), ...(smashed && { smashed }), ...(objects.length && { objects }), ...(damage && { damage }), left, trace: report.trace ?? (trace?.open ? 'open' : trace ? 'unused' : 'none') };
+        const watchdog = readWatchdog(more, report);
+        return { from: 'chip', ...report, ...(watchdog && { watchdog }), ...(waits.length && { waits }), ...(stacks.length && { stacks }), ...(spoiled.length && { spoiled }), ...(smashed && { smashed }), ...(objects.length && { objects }), ...(damage && { damage }), left, trace: report.trace ?? (trace?.open ? 'open' : trace ? 'unused' : 'none') };
       }
       // Damage does no harm until the allocator comes there, so the app may not have crashed yet. It can also hang.
       let stands = null;

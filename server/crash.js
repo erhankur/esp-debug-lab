@@ -200,6 +200,14 @@ function coreOf({ chip, ram, address, frame, core, live = [] }, symbols, hash, t
 // Only the RAM as a core dump, so that GDB can look into it. Its one task is made up, unless it is given.
 const ramCore = ({ chip, ram, address }, { task = address, registers = Buffer.alloc(128), revision = null, hash = '' } = {}) => makeCore({ chip, ram, address, tasks: [{ task, registers }], parts: [], interrupts: 0, revision, hash, details: '', trace: null });
 
+// What the CPU reported, for a crash that ESP-IDF did not save. The names are those of the RISC-V specification.
+const causes = ['Instruction address misaligned', 'Instruction access fault', 'Illegal instruction', 'Breakpoint', 'Load address misaligned', 'Load access fault', 'Store address misaligned', 'Store access fault'];
+function causeOf({ cause, value }) {
+  const number = cause & 0xfff; // The other bits of the CLIC say what the CPU did before.
+  if (cause >>> 31) return `Interrupt ${number}`;
+  return `${causes[number] ?? `Exception ${number}`}${[0, 1, 4, 5, 6, 7].includes(number) ? ` at 0x${value.toString(16).padStart(8, '0')}` : ''}`;
+}
+
 const folders = (...parts) => {
   try {
     const place = path.join(...parts);
@@ -369,4 +377,4 @@ async function readPanic({ elf, panic, reason }) {
   return { tool: 'esp-idf-panic-decoder', text: typeof reason === 'string' && reason ? `Crash: ${reason.slice(0, 500)}\n${calls}` : calls, info: panic.trim() };
 }
 
-module.exports = { chipOf, coreOf, ramIn, readBlocks, readDump, readPanic, ramCore, readTasks, romsOf, run, tools, traceOf };
+module.exports = { causeOf, chipOf, coreOf, ramIn, readBlocks, readDump, readPanic, ramCore, readTasks, romsOf, run, tools, traceOf };

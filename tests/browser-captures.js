@@ -327,6 +327,11 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
     const dump = file('field.elf', Buffer.concat([ramCore({ chip: 'esp32c5', ram: Buffer.alloc(64), address: 0x40803100 }), Buffer.from('ESP_RISCV_TRACE')]));
     await open(app, 'capture');
     assert.match(await text('problem'), /open a core dump first/);
+    // A log can have only the reset reasons, which need no ELF file.
+    await open(file('uart.log', 'rst:0x1a (CPU_LOCKUP),boot:0x18\n'.repeat(3)), 'capture');
+    assert.match(await text('crash-found'), /The CPU locked up.*CPU_LOCKUP 3 times/s);
+    assert.deepEqual([await text('next'), await run('document.getElementById("crash-elf").hidden'), await run('document.querySelector("[data-before]")')], ['', true, null]);
+    await shoot('log-lockup', false);
     await open(dump, 'capture');
     assert.deepEqual([await text('problem'), await text('name'), await text('crash-found')], ['', 'field.elf', '']);
     assert.match(await text('next'), /Add the ELF file/);

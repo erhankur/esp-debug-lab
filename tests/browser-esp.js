@@ -28,6 +28,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await free(name);
     assert.equal(await text('problem'), '');
   };
+  const giveElf = (elf) => run(`(() => { const given = new DataTransfer(); given.items.add(new File([new Uint8Array(${JSON.stringify([...elf])})], 'app.elf')); const file = document.getElementById('file'); file.files = given.files; file.dispatchEvent(new Event('change')); })()`);
   await size(1440);
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   await visit(`http://127.0.0.1:${server.address().port}/`);
@@ -313,7 +314,7 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     assert.equal(await run('document.getElementById("jtag-beside").hidden'), true);
     // A program whose code the page can show, with the pc on its second instruction.
     const elf = makeElf('app_main', 0x40800dbc, Array(4).fill([0x01, 0xa0]).flat());
-    await run(`(() => { const given = new DataTransfer(); given.items.add(new File([new Uint8Array(${JSON.stringify([...elf])})], 'app.elf')); const file = document.getElementById('file'); file.files = given.files; file.dispatchEvent(new Event('change')); })()`);
+    await giveElf(elf);
     await until('document.querySelector("#listing .now") !== null', 'the code was not shown');
     await free('the ELF file');
     assert.equal(await run('document.querySelector("[role=tab][aria-selected=true]").dataset.tab'), 'jtag', 'a new ELF file moved the reader to another tab');
@@ -707,9 +708,36 @@ drive(server, 'ESP debug', async ({ send, run, press, size, visit, until, shoot 
     await click('#close');
     await click('#find');
     await free('the search after it');
+    const code = Array(4).fill([0x01, 0xa0]).flat();
+    const ram = Buffer.alloc(0x60000);
+    Buffer.from(code).copy(ram, 0xdbc);
+    ram.writeUInt32LE(0x40803000, 0x110);
+    const image = path.join(drive.profile, 'lockup.bin');
+    fs.writeFileSync(image, ram);
+    Object.assign(process.env, { STAND_IN_HALTS: 'point', STAND_IN_CRASH: image, ESP_DEBUG_LAB_PYTHON: path.join(__dirname, 'esp', 'idf-python.js') });
     await click('[data-board]');
     await free('the connection after it');
     assert.equal(await run('document.getElementById("tab-cache").hidden'), false);
+    // A lockup prints nothing but its reset, so the target is halted before the next one.
+    await click('[data-view=uart]');
+    await click('#uart-listen');
+    await until('document.getElementById("uart-state").textContent === "usbtest, 115200"', 'nobody listens for the lockup');
+    fs.writeSync(app, '\nrst:0x1a (CPU_LOCKUP),boot:0x18 (SPI_FAST_FLASH_BOOT)\nCore0 Saved PC:0x40800102\n');
+    await until('!document.getElementById("uart-crash").hidden', 'the lockup is not seen');
+    await click('#uart-crash');
+    await free('the lockup without a file');
+    assert.match(await text('crash-found'), /The CPU locked up.*CPU_LOCKUP/s);
+    await shoot('lockup', false);
+    await click('[data-before]');
+    await free('the wait without a file');
+    assert.match(await text('problem'), /Add the matching application ELF/);
+    await giveElf(makeElf('_panic_handler', 0x40800dbc, code, null, {}, [['g_exc_frames', 0x40800100, 4], ['pxCurrentTCBs', 0x40800110, 4], ['port_uxInterruptNesting', 0x40800118, 4]]));
+    await until('document.getElementById("elf-name").textContent === "app.elf"', 'the file of the lockup is not there');
+    await free('the file of the lockup');
+    await click('[data-before]');
+    await until('/From the registers and the RAM of the halted target/.test(document.getElementById("crash-found").textContent)', 'the crash before the lockup is not explained');
+    assert.deepEqual(await run('[...document.querySelectorAll("#said .call .sent")].slice(-4).map((one) => one.textContent)'), ['reset halt', 'bp 0x40800dbc 2 hw', 'resume', 'rbp 0x40800dbc']);
+    for (const name of ['STAND_IN_HALTS', 'STAND_IN_CRASH', 'ESP_DEBUG_LAB_PYTHON']) delete process.env[name];
     await click('#close');
     await free('the end after it');
   }

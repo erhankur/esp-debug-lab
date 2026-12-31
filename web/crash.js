@@ -2,6 +2,7 @@
 'use strict';
 const Crash = {};
 {
+  const Words = typeof Resets === 'undefined' ? require('./resets.js') : Resets;
   // A terminal can put the time before each line.
   const plain = (text) => text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\r/g, '').trim().replace(/^\[?\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:[.,]\d+)?\]?\s+/, '');
   const reasons = /Guru Meditation Error.*|abort\(\) was called.*|assert failed.*|\*\*\*ERROR\*\*\*.*|Task watchdog got triggered/;
@@ -15,10 +16,15 @@ const Crash = {};
 
   // The last crash in these lines, or null. Its core dump is the best to have. Without one there
   // may be the registers with the stack. A debugger that halts the chip lets neither come.
+  // `signs` say why the chip restarted, which can also be without a crash that printed anything.
   Crash.find = (lines) => {
     const all = lines.map(({ text }) => plain(text));
     const last = all.findLastIndex((one) => sign.test(one));
-    if (last < 0) return null;
+    const signs = Words.find(all, last);
+    return last < 0 && !signs ? null : { ...(last < 0 ? {} : crashIn(all, last)), ...(signs && { signs }) };
+  };
+
+  const crashIn = (all, last) => {
     const end = all.findLastIndex((one) => /^=+ CORE DUMP END =+$/.test(one));
     const start = all.slice(0, Math.max(0, end)).findLastIndex((one) => /^=+ CORE DUMP START =+$/.test(one));
     // A chip with two cores prints the one that crashed first, and then the other one.
@@ -254,11 +260,12 @@ const Crash = {};
   // In which task or interrupt some code ran.
   Crash.where = ({ task, core, interrupt }) => `${interrupt ? 'in an interrupt' : task ? `in the task <code>${DebugWords.escape(task)}</code>` : 'in code of no known task'}${core === null || core === undefined ? '' : ` on core ${core}`}`;
 
-  // The crash in a UART log that has only the registers and the stack, and the chip if the log names it.
+  // The crash in a UART log that has only the registers and the stack, or only why the chip restarted, and
+  // the chip if the log names it.
   Crash.panicOf = (text) => {
     const lines = text.split('\n').map((one) => ({ text: one }));
     const found = Crash.find(lines);
-    if (!found?.panic) return null;
+    if (!found?.panic && !found?.signs) return null;
     const boot = lines.findLast((one) => /ESP-ROM:esp32/.test(one.text));
     return { ...found, chip: boot ? /ESP-ROM:(esp32[a-z]*\d*)/.exec(boot.text)[1] : null };
   };
@@ -267,7 +274,10 @@ const Crash = {};
   Crash.draw = (report, live = false, traces = true) => {
     if (!report) return '';
     const { escape } = DebugWords;
-    const { from, tool, text, info, core, trace, left, damage, by: writer } = report;
+    const { from, tool, text, info, core, trace, left, damage, by: writer, signs = {} } = report;
+    const restarted = signs.reset ? Words.reset(signs.reset, live) : '';
+    const unsaved = signs.unsaved ? Words.unsaved(signs.unsaved) : '';
+    if (from === 'log') return `${restarted}${signs.watchdog ? Words.watchdog(signs.watchdog) : ''}${unsaved}`;
     const byOf = (what, tcb) => [writer ?? []].flat().find((one) => (one.of ?? 'heap') === what && one.tcb === tcb) ?? null;
     const by = byOf('heap');
     if (from === 'heap') return damaged(damage, by, live, true);
@@ -276,16 +286,20 @@ const Crash = {};
     const [what, more] = sources[from];
     const hint = trace === 'used' || trace === 'unused' ? '' : trace === 'open' ? 'The app was recording a hardware trace, but its end is not known. ESP-IDF finishes it for a debugger if the app is built with CONFIG_ESP_RISCV_TRACE_OPENOCD and CONFIG_ESP_DEBUG_OCDAWARE.' : from === 'chip' && !traces ? '' : more;
     const blind = ['file', 'dump'].includes(from) && !report.heap && !report.waits && /^Crash: Task watchdog/m.test(text) ? 'This core dump cannot show tasks that wait for each other. ESP-IDF saves what it needs with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.' : '';
+    const watchdog = report.watchdog ?? signs.watchdog;
+    // A circle of tasks that wait says it all.
+    const stuck = (report.waits ?? []).flatMap(({ steps }) => steps.map((one) => one.task));
+    const explained = watchdog?.late?.every((one) => stuck.includes(one.task));
     // The tool names some faults twice, such as in Store access fault (store fault).
     const title = (/^Crash: (.+)$/m.exec(text)?.[1] ?? text.split('\n')[0]).replace(/^((\w+) access fault) \(\2 fault\)$/i, '$1');
-    return `${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved({ ...report, by }, live) : ''}${(report.spoiled ?? []).map(spoiled(byOf, live)).join('')}${report.smashed ? smashed(report.smashed, byOf('return'), live) : ''}${(report.waits ?? []).map(waiting).join('')}${objects(report)}${stacks(report)}<details class="reason" open><summary>${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>${from === 'panic' ? 'Panic output with registers and stack' : 'Output of esp-coredump info'}</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>`;
+    return `${restarted}${damage ? damaged(damage, by, live) : ['file', 'dump'].includes(from) ? saved({ ...report, by }, live) : ''}${(report.spoiled ?? []).map(spoiled(byOf, live)).join('')}${report.smashed ? smashed(report.smashed, byOf('return'), live) : ''}${(report.waits ?? []).map(waiting).join('')}${watchdog && !explained ? Words.watchdog(watchdog) : ''}${objects(report)}${stacks(report)}<details class="reason" open><summary>${escape(title)}</summary><small>From ${what}${trace === 'used' ? ' and the hardware trace' : ''}, by ${escape(tool)}.</small>${core ? ' <button data-core>Save core dump</button>' : ''}<pre>${ToolText.paint(text)}</pre>${info ? `<details><summary>${from === 'panic' ? 'Panic output with registers and stack' : 'Output of esp-coredump info'}</summary><pre>${ToolText.paint(info)}</pre></details>` : ''}${[missing, hint, blind].filter(Boolean).map((one) => `<small>${one}</small>`).join('')}</details>${unsaved}`;
   };
   Crash.sources = Object.keys(sources);
 
   // The tasks of a crash with their calls, and the code and the registers of the chosen one. The crashed
   // task also has what the hardware trace shows.
   const lastCalls = 'Last calls before the crash, newest first';
-  Crash.look = (box, { tasks = [], functions = [], waits = [] }) => {
+  Crash.look = (box, { tasks = [], functions = [], waits = [], watchdog }) => {
     const { escape } = DebugWords;
     box.hidden = !tasks.length;
     box.innerHTML = '';
@@ -306,7 +320,7 @@ const Crash = {};
       return isKnown(all[0]?.at) ? 0 : Math.max(0, all.indexOf([...one.trail?.origin ?? [], ...all].find((place) => isKnown(place.at))));
     };
     // The task that crashed in a deadlock is often another one, such as IDLE.
-    const [stuck, call] = waits.flatMap(({ steps }) => steps).find((one) => one.look && tasks[one.look[0]]?.frames[one.look[1]])?.look ?? [];
+    const [stuck, call] = [...waits.flatMap(({ steps }) => steps), ...(watchdog?.late ?? [])].find((one) => one.look && tasks[one.look[0]]?.frames[one.look[1]])?.look ?? [];
     let task = tasks[stuck] ?? tasks.find((one) => one.crashed) ?? tasks[0];
     let chosen = tasks[stuck] ? Math.max(0, placesOf(task).flatMap(([, places]) => places).indexOf(task.frames[call])) : firstOf(task);
     box.innerHTML = `<details class="reason minor" open><summary>Tasks, call stacks and registers</summary><label>Task <select>${tasks.map((one, index) => `<option value="${index}"${one === task ? ' selected' : ''}>${escape(one.name)}${one.crashed ? ', crashed' : ''}</option>`).join('')}</select></label><div class="places"></div><p class="note"></p><div class="listing" tabindex="0" role="region" aria-label="The code of the chosen call"></div><h4>Registers</h4><div class="registers"></div></details>`;

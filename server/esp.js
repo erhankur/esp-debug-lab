@@ -557,9 +557,10 @@ class Esp extends OpenOcd {
   crash(symbols) {
     return this.ask(async () => {
       const { running, pc, core } = await this.look();
-      const saved = symbols.find((one) => one.name === 'g_exc_frames');
+      const [saved, handler] = ['g_exc_frames', '_panic_handler'].map((name) => symbols.find((one) => one.name === name));
       // ESP-IDF has one pointer for each core. An ELF file can claim anything, and must not make this read a lot.
       if (running || pc === null || !saved || ![4, 8].includes(saved.size) || saved.address % 4 !== 0) return null;
+      if (pc === handler?.address) return this.caught(core ?? 0, saved.address);
       const read = async (address, count) => {
         const text = EspMap.at(this.target, address, count * 4) === 'RAM' ? await this.within(this.send(`read_memory ${hex(address)} 32 ${count}`)) : '1';
         return text.startsWith('0') ? text.slice(2).trim().split(/\s+/).map(Number) : [];
@@ -575,6 +576,17 @@ class Esp extends OpenOcd {
       if (!crash) return null;
       return { core: crash.core, frame: crash.frame, ...await this.dump(saved.address), ...await this.around() };
     });
+  }
+
+  // The same for a chip that stands before the first instruction of the panic handler, which has saved nothing
+  // yet. The registers are still those of the crash, and only the pc is in a register of its own.
+  async caught(core, address) {
+    const text = await this.within(this.send('[target current] get_reg {mepc mcause mtval}'));
+    const [pc, cause, value] = (text.match(/0x[0-9a-f]+/gi) ?? []).map(Number);
+    if (value === undefined) return null;
+    const { live, fuses } = await this.around();
+    live[core]?.writeUInt32LE(pc, 0);
+    return { core, cause, value, ...await this.dump(address), live, fuses };
   }
 
   // The RAM of a halted chip around an address, for a look at what the app keeps there, with the stack

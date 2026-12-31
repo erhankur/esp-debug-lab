@@ -3,6 +3,8 @@
 It gets the ELF file, a core dump with the RAM of the chip, the name of the chip, the address of
 its efuses and their words. GDB with freertos-gdb finds the tasks, and esptool knows the efuses.
 A task that waits for a mutex has its address and the task that holds it.
+Each task has its priority, its state and how many ticks it still sleeps. After a watchdog fired, the tasks
+that did not reset it are wanted too, and what each core was doing.
 GDB also tells where the fields of a heap, a queue and an event group are, which depends on the settings
 of the app.
 """
@@ -34,6 +36,12 @@ def waits(task):
         return {{}}
     forever = int(task['xStateListItem']['pxContainer']) == int(gdb.parse_and_eval('&xSuspendedTaskList'))
     return dict(mutex=place, holder=int(queue['u']['xSemaphore']['xMutexHolder']), forever=forever)
+def state(task, name):
+    cores = task['xCoreID'] if any(one.name == 'xCoreID' for one in task.type.fields()) else 0
+    found = dict(state=name, priority=int(task['uxPriority']), core=int(cores) if int(cores) < 2 else None)
+    if name.startswith('delayed'):
+        found.update(state='delayed', ticks=(int(task['xStateListItem']['xItemValue']) - int(gdb.parse_and_eval('xTickCount'))) & 0xffffffff)
+    return found
 tasks = {{}}
 for one in TaskLists:
     try:
@@ -47,10 +55,11 @@ for one in TaskLists:
             for task in itertools.islice(FreeRtosList(items, 'TCB_t', check_length=True), 500):
                 it = task.dereference()
                 tasks[int(task)] = dict(task=int(task), size=it.type.sizeof, top=int(it['pxTopOfStack']), stack=int(it['pxStack']), end=int(it['pxEndOfStack']), lost=[int(it[item]['pvOwner'].address) for item in ('xStateListItem', 'xEventListItem') if int(it[item]['pvOwner']) != int(task)], name=title(it))
-                try:
-                    tasks[int(task)].update(waits(it))
-                except (gdb.error, StopIteration):
-                    pass  # The usual core dump does not have the mutexes.
+                for more in (lambda: state(it, one.state), lambda: waits(it)):
+                    try:
+                        tasks[int(task)].update(more())
+                    except (gdb.error, StopIteration):
+                        pass  # The usual core dump does not have all of it.
         except gdb.error:
             pass
 total = int(gdb.parse_and_eval('uxCurrentNumberOfTasks'))
@@ -66,9 +75,26 @@ def layout(kind, optional=(), **names):
         return {{key: fields.get(name) if key in optional else fields[name] for key, name in names.items()}}
     except Exception:
         return None
+def each_core(name):
+    value = gdb.parse_and_eval(name)
+    return [int(value[core]) for core in range(value.type.range()[1] + 1)]
+def late():
+    # A user has a name and no task.
+    found, one = [], gdb.parse_and_eval('p_twdt_obj').dereference()['entries_slist']['slh_first']
+    while int(one) and len(found) < 100:
+        if not int(one['has_reset']):
+            found.append(dict(task=int(one['task_handle'])) if int(one['task_handle']) else dict(user=one['user_name'].string(errors='replace')))
+        one = one['slist_entry']['sle_next']
+    return found
+def attempt(work):
+    try:
+        return work()
+    except Exception:
+        return None  # The usual core dump does not have it, and other versions of ESP-IDF may have other names.
+watchdog = dict(late=attempt(late), running=attempt(lambda: each_core('pxCurrentTCBs')), critical=attempt(lambda: each_core('port_uxCriticalNesting')), interrupt=attempt(lambda: each_core('port_uxInterruptNesting')))
 queue = layout('Queue_t', ('type',), send='xTasksWaitingToSend', receive='xTasksWaitingToReceive', count='uxMessagesWaiting', length='uxLength', size='uxItemSize', type='ucQueueType', lock='xQueueLock')
 events = layout('EventGroup_t', list='xTasksWaitingForBits', fixed='ucStaticallyAllocated', lock='xEventGroupLock')
-print('TASKS ' + json.dumps(dict(tasks=list(tasks.values()), total=total, heap=heap, objects=dict(queue=queue, events=events))))
+print('TASKS ' + json.dumps(dict(tasks=list(tasks.values()), total=total, heap=heap, watchdog=watchdog, objects=dict(queue=queue, events=events))))
 """
 
 

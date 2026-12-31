@@ -26,6 +26,8 @@ More in the [pictures of the other features](images/README.md).
 - **Find a deadlock**: which task waits for which mutex, who holds it, and the line where it waits. Also on a chip that you halt by hand.
 - **Find who overwrote a task (TCB) or a return address on the stack**: what was damaged, and the line that wrote it.
 - **Go from a field core dump to the line that did the damage**: run the same build on your own board, and a hardware watchpoint catches the write when it happens again.
+- **Find out why a watchdog fired**: which task kept the CPU, which one waited too long, or what kept the interrupts off.
+- **Explain a reset without a core dump**: a CPU lockup, a hardware watchdog, a low supply voltage, or a core dump that did not fit into its partition. With a board, Lab halts the target before the lockup and shows its cause.
 - **See the stack of each task**: how much was never used, which one is full, and a function that calls itself without end.
 - **See the queues, semaphores, mutexes and event groups**: how full they are, what is in them, who holds them and which task waits. From a core dump file or a halted chip.
 
