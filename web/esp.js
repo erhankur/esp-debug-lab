@@ -1867,15 +1867,20 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   // Why the app crashed. The core dump that the app printed comes first, then the halted chip.
   let crashed = null;
   let awaited = null; // The first instruction of the panic handler, while a crash is awaited there, and whether the breakpoint is the reader's own.
+  let panicked = null; // The same place after that, where a printed core dump is older than the crash.
   // A lockup leaves nothing behind, so the app runs again and halts before the panic handler does anything.
   async function awaitCrash() {
     const { address } = await ask('handler', { id: session.id });
-    const own = points.list.some((one) => one.address === address);
-    for (const command of ['reset halt', ...(own ? [] : [`bp ${DebugWords.hex(address)} 2 hw`]), 'resume']) {
+    // A software breakpoint does not outlive the reset.
+    const set = points.list.some((one) => one.hard && one.address === address);
+    const own = set && awaited?.own !== false;
+    awaited = null;
+    for (const command of ['reset halt', ...(set ? [] : [`bp ${DebugWords.hex(address)} 2 hw`]), 'resume']) {
       const { failed } = await carryOut(command);
       if (failed) throw new Error(`OpenOCD could not run ${command}. The Command console says why.`);
+      if (command !== 'reset halt') awaited = { address, own };
     }
-    awaited = { address, own };
+    panicked = address;
     sayCrash('The app runs until the next exception, and is explained then.');
     if (!state.running) setTimeout(caught);
   }
@@ -1935,7 +1940,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   $('crash-stop').addEventListener('click', () => { hunting = false; });
   $('crash-found').addEventListener('click', (event) => {
     const { writer, at, heap, look, before: early } = event.target.closest('button')?.dataset ?? {};
-    if (early !== undefined) during(awaitCrash);
+    if (early !== undefined && session) during(awaitCrash);
     if (look) lookAt(...look.split(',').map(Number));
     const wanted = [writer, Number(at)];
     if (writer && field) field.wanted = wanted;
@@ -1966,7 +1971,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     if (fits === undefined) return sayCrash('Add the matching application ELF first. It resolves the symbols and source lines.', true);
     sayCrash('Looking at the crash. This can take some seconds.');
     try {
-      const { core, ...found } = await ask('crash', { id: session.id, ...printed, old: !uart.listening() });
+      const { core, ...found } = await ask('crash', { id: session.id, ...printed, old: !uart.listening() || (panicked !== null && state?.pc === panicked) });
       // A halted target tells of its own crash, and the printed one can be older.
       drawCrash({ ...found, ...(signs && !['chip', 'heap'].includes(found.from) && { signs }), ...(core && { core: bytesOf(core) }) });
       sayCrash();
@@ -2168,7 +2173,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
         $('happened').innerHTML = headline('Now', '', [null, coded(`${why}, at ${place()}.`)]);
       } else if (state.running) forget();
       if (halted || unseen || started) drawChip();
-      if (halted) caught();
+      caught();
     } catch (error) {
       if (session === mine && !busy) report(error);
     } finally {
@@ -2326,13 +2331,13 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   }
 
   // A core dump from a file, or the crash that `Crash.panicOf` found in a log. It is explained as soon as the ELF file of its app is there.
-  function openDump(bytes, file, panic = null) {
+  function openDump(bytes, file, panic = null, signs = panic?.signs) {
     const kind = panic ? 'crash log' : 'core dump';
     setAside();
     present('core dump', true);
     $('close').textContent = `Close ${kind}`;
     replace({ recordings: [], lines: [], log: [], uart: [], crash: null });
-    field = { bytes, panic };
+    field = { bytes, panic, signs };
     $('name').textContent = file.name;
     $('elf-name').textContent = 'Add application ELF';
     document.title = `${file.name}, ${kind}`;
@@ -2340,7 +2345,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     const more = !panic || panic.panic; // A log can have only the reset reasons.
     $('next').innerHTML = more ? headline('Next', '', [null, 'Add the ELF file of the app that made it. It must be from the same build.']) : '';
     $('tab-crash').hidden = false;
-    if (panic?.signs) drawCrash({ from: 'log', signs: panic.signs });
+    if (signs) drawCrash({ from: 'log', signs });
     sayCrash(more ? 'Add the matching application ELF to resolve the symbols and source lines.' : 'From what the target printed.');
     drawButtons();
     tab('crash');
@@ -2348,7 +2353,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
 
   async function explainDump(file) {
     if (field.panic && !field.panic.panic) throw new Error('This log has no registers and no stack of a crash, so the ELF file cannot explain more.');
-    const { signs } = field.panic ?? {};
+    const { signs } = field;
     drawCrash(signs ? { from: 'log', signs } : null);
     field.app = file;
     $('keep').hidden = true;
@@ -2431,7 +2436,8 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
         throw new Error('This is the ELF file of an app. Connect a board or open a core dump first, then add this file.');
       }
       if (dump) {
-        openDump(dump, file);
+        const { signs } = file.size === dump.length ? {} : Crash.panicOf(await file.text()) ?? {};
+        openDump(dump, file, null, signs);
         await Recent.keep('recording', file);
         return undefined;
       }

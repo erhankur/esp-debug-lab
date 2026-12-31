@@ -37,8 +37,13 @@ def waits(task):
     forever = int(task['xStateListItem']['pxContainer']) == int(gdb.parse_and_eval('&xSuspendedTaskList'))
     return dict(mutex=place, holder=int(queue['u']['xSemaphore']['xMutexHolder']), forever=forever)
 def state(task, name):
-    cores = task['xCoreID'] if any(one.name == 'xCoreID' for one in task.type.fields()) else 0
-    found = dict(state=name, priority=int(task['uxPriority']), core=int(cores) if int(cores) < 2 else None)
+    # The SMP kernel has a mask of cores in its place.
+    names = [one.name for one in task.type.fields()]
+    core = int(task['xCoreID']) if 'xCoreID' in names else None if 'uxCoreAffinityMask' in names else 0
+    found = dict(state=name, priority=int(task['uxPriority']), core=core if core in (0, 1) else None)
+    # A task that waits without a timeout is in the same list as one that vTaskSuspend() stopped.
+    if name == 'suspended' and (int(task['xEventListItem']['pxContainer']) or int(task['ucNotifyState'][0]) == 1):
+        found.update(state='blocked')
     if name.startswith('delayed'):
         found.update(state='delayed', ticks=(int(task['xStateListItem']['xItemValue']) - int(gdb.parse_and_eval('xTickCount'))) & 0xffffffff)
     return found
@@ -81,7 +86,9 @@ def each_core(name):
 def late():
     # A user has a name and no task.
     found, one = [], gdb.parse_and_eval('p_twdt_obj').dereference()['entries_slist']['slh_first']
-    while int(one) and len(found) < 100:
+    for _ in range(100):
+        if not int(one):
+            break
         if not int(one['has_reset']):
             found.append(dict(task=int(one['task_handle'])) if int(one['task_handle']) else dict(user=one['user_name'].string(errors='replace')))
         one = one['slist_entry']['sle_next']

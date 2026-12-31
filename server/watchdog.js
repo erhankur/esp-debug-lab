@@ -4,14 +4,14 @@
 const { placeOf } = require('./waits.js');
 
 // Null if the app did not crash by a watchdog, or if the core dump does not have what it needs.
-// `state` is ready, delayed, blocked or running, and is missing for a task that nobody can find.
+// `state` is ready, delayed, blocked, suspended or running, and is missing for a task that nobody can find.
 function readWatchdog({ tasks = [], watchdog }, report) {
   if (!watchdog) return null;
   const { late, running, critical, interrupt } = watchdog;
   const about = (address, core) => {
     const one = tasks.find(({ task }) => task === address);
     const { state, ticks, priority, core: own } = one ?? {};
-    return { task: one?.name ?? null, core, ...(one && { priority, own, state: state === 'suspended' ? 'blocked' : state, ...(ticks !== undefined && { ticks }) }), ...placeOf(address, report) };
+    return { task: one?.name ?? null, core, ...(one && { priority, own, state, ...(ticks !== undefined && { ticks }) }), ...placeOf(address, report) };
   };
   if (/^Crash: Task watchdog/m.test(report.text)) {
     if (!late?.length || !running) return null;

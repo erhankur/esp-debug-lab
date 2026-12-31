@@ -16,10 +16,11 @@ const late = (task) => `E (10309) task_wdt: Task watchdog got triggered. The fol
 E (10309) task_wdt:  - ${task} (CPU 0)\nE (10309) task_wdt: Tasks currently running:\nE (10309) task_wdt: CPU 0: IDLE\nE (10309) task_wdt: Aborting.`;
 
 test('only a reset that is no normal one is explained', () => {
-  for (const [code, name] of [['1', 'POWERON'], ['c', 'SW_CPU'], ['17', 'USB_UART_CHIP_RESET'], ['18', 'JTAG_CPU']]) assert.equal(signs(boot(code, name)), undefined, name);
+  for (const [code, name] of [['1', 'POWERON'], ['13', 'GLITCH_RTC_RST'], ['c', 'SW_CPU'], ['17', 'USB_UART_CHIP_RESET'], ['18', 'JTAG_CPU']]) assert.equal(signs(boot(code, name)), undefined, name);
   assert.deepEqual(signs(boot('1', 'POWERON'), lockup, lockup, boot('c', 'SW_CPU')), { reset: { kind: 'lockup', name: 'CPU_LOCKUP', times: 2, pcs: ['0x40800102'] } });
   assert.equal(signs(lockup, abort, 'Rebooting...'), undefined, 'the crash came later');
   assert.equal(signs(boot('f', 'BROWNOUT')).reset.kind, 'power');
+  assert.equal(signs(abort, 'Rebooting...', lockup).reset.kind, 'lockup', 'the panic handler was done before');
   assert.match(draw(signs('E (512) BOD: Brownout detector was triggered', boot('3', 'SW_SYS'))), /too low.*ESP-IDF printed/s);
   assert.match(draw(signs(boot('10', 'RTC_WDT_SYS'))), /hardware watchdog reset the chip.*RTC_WDT_SYS/s);
   assert.match(draw(signs(lockup), true), /data-before/);
@@ -40,6 +41,7 @@ test('a watchdog that cut the panic handler off is not one that fired in the app
   assert.equal(signs(abort, boot('10', 'RTC_WDT_SYS')).reset.kind, 'cut');
   const { reset, watchdog } = signs(late('IDLE0').replace('CPU 0: IDLE', 'CPU 0: main').replace('Aborting', 'Print CPU 0 (current core) registers'), 'Core  0 register dump:', 'I (20309) app: still here', boot('10', 'RTC_WDT_SYS'));
   assert.deepEqual([reset.kind, watchdog.late[0].task], ['watchdog', 'IDLE0'], 'by default the task watchdog only prints');
+  assert.equal(signs('Print CPU 0 (current core) registers', 'Core  0 register dump:', boot('10', 'RTC_WDT_SYS')).reset.kind, 'watchdog');
   assert.equal(signs(abort, 'CPU halted.', boot('10', 'RTC_WDT_SYS')).reset.kind, 'watchdog');
   for (const end of ['Rebooting...', '================= CORE DUMP END =================']) assert.equal(signs(abort, end, boot('c', 'SW_CPU')), undefined);
   assert.equal(signs(abort, 'Rebooting...', boot('c', 'SW_CPU'), boot('10', 'RTC_WDT_SYS')).reset.kind, 'watchdog');
@@ -57,6 +59,8 @@ test('the task watchdog names the late tasks, and not the one that was running',
   const found = signs(late('<b>sensor</b>'));
   assert.deepEqual(found.watchdog, { kind: 'task', late: [{ task: '<b>sensor</b>', own: 0 }], running: [{ task: 'IDLE', core: 0 }] });
   assert.match(draw(found), />Likely<.*&#60;b&#62;sensor.*waited too long/s);
+  assert.deepEqual(signs(late('worker').replace('CPU 0)', 'CPU 1)').replace('CPU 0: IDLE', 'CPU 0: worker\nE (10309) task_wdt: CPU 1: IDLE1'), ' - status: ok').watchdog.late, [{ task: 'worker', own: 1 }], 'the app prints lists too');
+  assert.match(draw(signs(late('worker').replace('CPU 0)', 'CPU 1)').replace('CPU 0: IDLE', 'CPU 0: worker\nE (10309) task_wdt: CPU 1: IDLE1'))), /waited too long/, 'the task of that name on the other core is another one');
   assert.equal(signs(late('sensor'), boot('1', 'POWERON')), undefined, 'the app started again');
   assert.equal(signs(late('sensor'), "Guru Meditation Error: Core  0 panic'ed (Store access fault)."), undefined, 'a later crash is another one');
 });
@@ -72,7 +76,8 @@ test('the state of the tasks says why the task watchdog fired', () => {
   const twdt = (tasks, running, ...names) => explain('Task watchdog got triggered', tasks, { running: [running], late: names.map((one) => ({ task: one })) });
   assert.match(twdt([task(1, 'ready', 5), task(2, 'ready', 2), task(3, 'ready', 1)], 1, 2), />Likely<.*t1 kept the CPU, so t2 could not run.*work2.*work1.*Also ready and not running: t3/s);
   assert.match(twdt([task(1, 'ready', 5)], 1, 1), /t1 ran too long/);
-  assert.match(twdt([task(1, 'ready', 0), task(2, 'suspended', 5)], 1, 2), />Confirmed<.*t2 waited too long.*without a timeout.*not to blame/s);
+  assert.match(twdt([task(1, 'ready', 0), task(2, 'blocked', 5)], 1, 2), />Confirmed<.*t2 waited too long.*without a timeout.*not to blame/s);
+  assert.match(twdt([task(1, 'ready', 0), task(2, 'suspended', 5)], 1, 2), />Confirmed<.*t2 was suspended/s);
   assert.match(twdt([task(1, 'ready', 0), task(2, 'delayed', 5, { ticks: 2 ** 32 - 398 })], 1, 2), /398 ticks ago.*did not wake it in time/s);
   assert.equal(readWatchdog({ tasks: [], watchdog: { late: [{ task: 1 }], running: [1] } }, report('abort', [1])), null, 'another crash');
   const { late: [user] } = readWatchdog({ tasks: [], watchdog: { late: [{ user: 'loop' }], running: [1] } }, report('Task watchdog got triggered', []));

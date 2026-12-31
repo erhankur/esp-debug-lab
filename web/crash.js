@@ -283,7 +283,7 @@ const Crash = {};
     const by = byOf('heap');
     if (from === 'heap') return damaged(damage, by, live, true);
     const missing = left === null ? 'Tasks can be missing, because the lists of FreeRTOS could not be read.' : left ? `${left} ${left === 1 ? 'task is' : 'tasks are'} missing, because ${from === 'halt' ? '' : 'the crash broke the lists of FreeRTOS or '}the stack is not in the internal RAM.` : '';
-    if (from === 'halt') return `${(report.waits ?? []).map(waiting).join('')}${objects(report)}${stacks(report)}<p class="note">${report.waits ? '' : 'The app has not crashed, and no tasks wait for each other. '}Below is what each task was doing when the target was halted.${missing && ` ${missing}`}</p>`;
+    if (from === 'halt') return `${restarted}${unsaved}${(report.waits ?? []).map(waiting).join('')}${objects(report)}${stacks(report)}<p class="note">${report.waits ? '' : 'The app has not crashed, and no tasks wait for each other. '}Below is what each task was doing when the target was halted.${missing && ` ${missing}`}</p>`;
     const [what, more] = sources[from];
     const hint = trace === 'used' || trace === 'unused' ? '' : trace === 'open' ? 'The app was recording a hardware trace, but its end is not known. ESP-IDF finishes it for a debugger if the app is built with CONFIG_ESP_RISCV_TRACE_OPENOCD and CONFIG_ESP_DEBUG_OCDAWARE.' : from === 'chip' && !traces ? '' : more;
     const blind = ['file', 'dump'].includes(from) && !report.heap && !report.waits && /^Crash: Task watchdog/m.test(text) ? 'This core dump cannot show tasks that wait for each other. ESP-IDF saves what it needs with CONFIG_ESP_COREDUMP_CAPTURE_DRAM.' : '';

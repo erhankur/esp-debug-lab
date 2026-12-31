@@ -4,14 +4,14 @@
 const Resets = {};
 {
   const booted = /^rst:0x([0-9a-f]+) \((\w+)\)/i;
-  // The numbers mean the same in all RISC-V chips, and the names do not.
-  const kindOf = (code, name) => (code === 0x1a ? 'lockup' : code === 0x0f || /GLITCH/.test(name) ? 'power' : [0x08, 0x11].includes(code) ? 'loop' : [0x07, 0x09, 0x0b, 0x0d, 0x10, 0x12].includes(code) ? 'watchdog' : null); // ESP-IDF uses the watchdog of a loop for the interrupts.
+  // The numbers mean the same in all RISC-V chips, and the names do not. GLITCH_RTC_RST is the clock of the C2 and C3.
+  const kindOf = (code, name) => (code === 0x1a ? 'lockup' : code === 0x0f || (/GLITCH/.test(name) && name !== 'GLITCH_RTC_RST') ? 'power' : [0x08, 0x11].includes(code) ? 'loop' : [0x07, 0x09, 0x0b, 0x0d, 0x10, 0x12].includes(code) ? 'watchdog' : null); // ESP-IDF uses the watchdog of a loop for the interrupts.
   const ended = /^Rebooting\.\.\.|^=+ CORE DUMP END =+$|Core dump has been saved/;
   // After a watchdog that only prints, the app goes on.
   const wentOn = /^CPU halted|^[EWIDV] \(\d+\) (?!esp_core_dump|task_wdt)/;
   const brownout = 'Brownout detector was triggered'; // ESP-IDF prints it and then resets the chip itself.
   const problems = [
-    ['space', /Not enough space to save core dump/], ['none', /No core dump partition found|Too small core dump partition|Invalid flash partition config/],
+    ['space', /Not enough space to save core dump|Too small core dump partition/], ['none', /No core dump partition found|Invalid flash partition config/],
     ['kept', /Core dump already exists in flash/], ['failed', /Core dump write failed|Core dump flash config is corrupted/]];
 
   // `all` are the printed lines, and `crash` is where the last crash begins in them, or -1. Only what
@@ -27,13 +27,15 @@ const Resets = {};
     const signs = {};
     const after = bad && crash >= 0 && next === bad ? all.slice(crash, bad.at) : [];
     const same = after.length > 0 && !after.some((one) => wentOn.test(one)); // The reset belongs to the crash.
-    if (bad && !(same && after.some((one) => ended.test(one)))) {
-      const kind = kindOf(bad.code, bad.name);
+    const kind = bad && kindOf(bad.code, bad.name);
+    const guarded = /watchdog|loop/.test(kind) && same;
+    if (bad && !(guarded && after.some((one) => ended.test(one)))) {
       let times = 1;
       while (boots[last - times]?.code === bad.code) times += 1;
       const pcs = all.slice(bad.at + 1, bad.at + 4).flatMap((one) => /^(?:Core\d )?Saved PC: *(0x[0-9a-f]+)/i.exec(one)?.[1] ?? []);
       // The panic handler starts this watchdog itself, so that it cannot hang.
-      const cut = /watchdog|loop/.test(kind) && same;
+      // The task watchdog can print registers without a panic.
+      const cut = guarded && !all.slice(Math.max(0, crash - 3), crash + 1).some((one) => /^Print CPU \d/.test(one));
       signs.reset = { kind: cut ? 'cut' : kind, name: bad.name, times: cut ? 1 : times, pcs };
     }
     const low = all.findLastIndex((one) => one.includes(brownout));
@@ -41,16 +43,17 @@ const Resets = {};
     // The last crash, or without one what was printed since the last start.
     const boot = boots.findLast((one) => crash < 0 || one.at < crash)?.at ?? 0;
     const own = all.slice(boot, crash < 0 ? undefined : next?.at);
-    const [kind] = (crash >= 0 && problems.find(([, text]) => own.some((one) => text.test(one)))) || [];
+    const [lost] = (crash >= 0 && problems.find(([, text]) => own.some((one) => text.test(one)))) || [];
     const size = own.map((one) => /Found partition '[^']*' @ \w+ (\d+) bytes/.exec(one)?.[1]).find(Boolean);
-    if (kind) signs.unsaved = { kind, ...(size && { size: Number(size) }) };
+    if (lost) signs.unsaved = { kind: lost, ...(size && { size: Number(size) }) };
     const late = own.findLastIndex((one) => /Task watchdog got triggered/.test(one));
     // By default this watchdog only prints, and another crash can come after it.
     const other = crash >= 0 && own.slice(late + 1, crash - boot + 1).some((one) => /^(Guru Meditation Error|abort\(\) was called|assert failed)/.test(one));
     if (late >= 0 && !other) {
       const said = own.slice(late + 1, late + 100).map((one) => one.replace(/^E \(.*?\) task_wdt: ?/, ''));
-      const names = said.flatMap((one) => { const [, task, cores] = /^ ?- (.+?)(?: \(CPU ([\d/]+)\))?$/.exec(one) ?? []; return task ? [{ task, own: /^\d$/.test(cores) ? Number(cores) : null }] : []; });
-      const running = said.flatMap((one) => { const [, core, task] = /^CPU (\d): (.+)$/.exec(one) ?? []; return task ? [{ task, core: Number(core) }] : []; });
+      const from = said.findIndex((one) => /^Tasks currently running/.test(one));
+      const names = said.slice(0, Math.max(0, from)).flatMap((one) => { const [, task, cores] = /^ ?- (.+?)(?: \(CPU ([\d/]+)\))?$/.exec(one) ?? []; return task ? [{ task, own: /^\d$/.test(cores) ? Number(cores) : null }] : []; });
+      const running = said.slice(from + 1, from + 3).flatMap((one) => { const [, core, task] = /^CPU (\d): (.+)$/.exec(one) ?? []; return task ? [{ task, core: Number(core) }] : []; });
       if (names.length && running.length) signs.watchdog = { kind: 'task', late: names, running };
     }
     return Object.keys(signs).length ? signs : null;
@@ -108,13 +111,15 @@ const Resets = {};
     }
     const overdue = (one) => one.ticks > 2 ** 31; // The number of ticks starts again from 0.
     const idle = (one) => /^IDLE\d?$/.test(one.task ?? '');
-    const over = (one) => running.filter((other) => !idle(other) && other.task !== one.task && (one.own === null || one.own === undefined || other.core === one.own) && !(other.priority < one.priority));
-    const stateOf = (one) => one.state ?? (one.user !== undefined ? null : running.some((other) => other.task === one.task) ? 'running' : over(one).length ? 'ready' : 'blocked');
+    const free = (one) => one.own === null || one.own === undefined;
+    const same = (one, other) => other.task === one.task && (free(one) || other.core === one.own);
+    const over = (one) => running.filter((other) => !idle(other) && !same(one, other) && (free(one) || other.core === one.own) && !(other.priority < one.priority));
+    const stateOf = (one) => one.state ?? (one.user !== undefined ? null : running.some((other) => same(one, other)) ? 'running' : over(one).length ? 'ready' : 'blocked');
     const of = (state) => late.filter((one) => stateOf(one) === state);
     const guess = late.every((one) => one.state === undefined);
     const why = guess ? 'From the tasks that ESP-IDF printed.' : 'From the state of the tasks when the watchdog fired.';
     const says = {
-      ready: guess ? 'was not running' : 'was ready and did not run', running: 'was running', blocked: guess ? 'was not running' : 'was waiting without a timeout',
+      ready: guess ? 'was not running' : 'was ready and did not run', running: 'was running', blocked: guess ? 'was not running' : 'was waiting without a timeout', suspended: 'was suspended',
       delayed: (one) => (overdue(one) ? `should have woken ${whole(2 ** 32 - one.ticks)} ticks ago` : `was waiting for ${whole(one.ticks)} more ticks`) };
     const rows = late.map((one) => {
       const state = says[stateOf(one)] ?? 'did not reset the watchdog';
@@ -123,6 +128,7 @@ const Resets = {};
     const hogs = running.filter((one) => of('ready').some((other) => over(other).includes(one)));
     const [level, title, advice] = hogs.length ? ['likely', `${names(hogs)} kept the CPU, so ${names(of('ready'))} could not run.`, 'A task that polls has to block between two looks, such as with <code>vTaskDelay()</code>.']
       : of('running').length ? ['likely', `${names(of('running'))} ran too long without a reset of the watchdog.`, 'Call <code>esp_task_wdt_reset()</code> in the loop, or block in it.']
+        : of('suspended').length === late.length ? ['confirmed', `${names(late)} was suspended and did not reset the watchdog.`, 'Take a task off the watchdog with <code>esp_task_wdt_delete()</code> before <code>vTaskSuspend()</code>.']
         : of('blocked').length + of('delayed').length === late.length ? [guess ? 'likely' : 'confirmed', `${names(late)} waited too long and did not reset the watchdog.`,
           late.some(overdue) ? 'FreeRTOS did not wake it in time. Usually its lists or a TCB are damaged then.' : 'Look at what the task waits for. The task that was running is not to blame.']
           : ['confirmed', `${names(late)} did not reset the watchdog in time.`, ''];
