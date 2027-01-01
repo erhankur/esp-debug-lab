@@ -593,19 +593,30 @@ class Esp extends OpenOcd {
 
   // A task that uses the FPU for the first time comes to the panic handler too, and then goes on. With a
   // right stack pointer the handler can deal with an illegal instruction, so this is not yet the awaited crash.
+  // The answer says whether the app went on.
   letPass(address) {
     return this.ask(async () => {
+      let passed = false;
       this.sampling = true;
       try {
         for (const end = Date.now() + 1000; Date.now() < end; await delay(5)) {
           const { running, pc } = await this.look();
           if (running) continue;
           const text = await this.within(this.send('set out {}; foreach one [target names] { append out "[$one get_reg {pc sp mcause}];" }; set out'));
-          const here = text.split(';').map((one) => (one.match(/0x[0-9a-f]+/gi) ?? []).map(Number)).filter(([at]) => at === address);
-          if (pc !== address || !here.every(([, sp, cause]) => (cause & 0xfff) === 2 && /RAM/.test(EspMap.at(this.target, sp)))) return;
-          if (!(await this.within(this.send('resume'))).startsWith('0')) return;
-          this.ran = true;
+          const cores = text.split(';').slice(0, -1).map((one) => (one.match(/0x[0-9a-f]+/gi) ?? []).map(Number));
+          // A core whose registers could not be read counts too.
+          const crashed = cores.findIndex(([at, sp, cause]) => at === undefined || (at === address && ((cause & 0xfff) !== 2 || !/RAM/.test(EspMap.at(this.target, sp)))));
+          if (crashed >= 0) {
+            await this.within(this.send(`targets [lindex [target names] ${crashed}]`));
+            await this.look();
+          }
+          if (pc !== address || crashed >= 0 || cores.length === 0 || !(await this.within(this.send('resume'))).startsWith('0')) return passed;
+          passed = this.ran = true;
         }
+        // The next stop is looked at in the next call.
+        this.state = { ...this.state, running: true, name: 'running', pc: null };
+        this.changed = true;
+        return passed;
       } finally {
         this.sampling = false;
         this.collect();

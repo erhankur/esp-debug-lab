@@ -501,15 +501,18 @@ test('the first use of the FPU is not the crash before a lockup', async () => {
   // Each stop has the pc, the stack pointer and the cause of both cores. The first two are from an ESP32-S31.
   const run = async (...stops) => {
     let resumed = 0;
+    let chosen = null;
     const esp = { target: 'esp32s31', ask: (work) => work(), within: (one) => one, collect() {}, look: async () => ({ running: false, pc: 0x2f000100 }),
-      send: async (text) => (text === 'resume' ? `0 ${++resumed}` : `0 ${stops[resumed].map(([pc, sp, cause]) => `pc ${pc}\nsp ${sp}\nmcause ${cause}`).join(';')};`) };
-    await Esp.prototype.letPass.call(esp, 0x2f000100);
-    return resumed;
+      send: async (text) => (text === 'resume' ? `0 ${++resumed}` : /^targets/.test(text) ? `0 ${chosen = Number(/(\d)\]$/.exec(text)[1])}` : `0 ${(stops[resumed] ?? stops.at(-1)).map(([pc, sp, cause]) => `${pc ? `pc ${pc}\nsp ${sp}\nmcause ${cause}` : ''};`).join('')}`) };
+    const passed = await Esp.prototype.letPass.call(esp, 0x2f000100);
+    return esp.state ?? { resumed, chosen, passed };
   };
   const [fpu, lockup, idle] = [['0x2f000100', '0x2f02c890', '0x38000002'], ['0x2f000100', '0x72657465', '0x38000005'], ['0x2f0056c2', '0x2f010000', '0x00000000']];
-  assert.equal(await run([fpu, idle], [idle, fpu], [lockup, idle]), 2);
-  assert.equal(await run([fpu, lockup]), 0, 'the other core stands before its lockup');
-  assert.equal(await run([['0x2f000100', '0x72657465', '0x38000002'], idle]), 0);
+  assert.deepEqual(await run([fpu, idle], [idle, fpu], [lockup, idle]), { resumed: 2, chosen: 0, passed: true });
+  assert.deepEqual(await run([fpu, lockup]), { resumed: 0, chosen: 1, passed: false }, 'the other core stands before its lockup');
+  assert.equal((await run([['0x2f000100', '0x72657465', '0x38000002'], idle])).resumed, 0);
+  assert.equal((await run([[], idle])).resumed, 0, 'nobody knows why the first core stopped');
+  assert.equal((await run([fpu, idle])).running, true, 'a stop that was not looked at is no crash');
 });
 
 test('the heap of a halted app is read', async () => {

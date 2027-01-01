@@ -2156,7 +2156,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
       // While nothing changes, the code of a function that the reader has opened stays.
       const started = answer.state.running && (seen || !state?.running);
       // The registers of another core say nothing about this one.
-      if (state && answer.state.core !== state.core) seen = before = null;
+      if (answer.passed || (state && answer.state.core !== state.core)) seen = before = null;
       state = answer.state;
       points = answer.points;
       if (answer.fits !== undefined && answer.fits !== fits) drawFit(answer.fits);

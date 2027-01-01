@@ -892,12 +892,15 @@ function createEsp(place) {
     async state({ id, have, haveVariables, awaited }) {
       const found = current(id);
       let state = await found.current();
-      if (awaited && !state.running && state.pc === addressOf(found.symbols ?? [], '_panic_handler')) {
-        await found.letPass(state.pc);
-        state = await found.current();
+      let passed = false;
+      const symbols = found.symbols ?? [];
+      // Only an app for a chip with coprocessors has this function.
+      if (awaited && !state.running && state.pc === addressOf(symbols, '_panic_handler') && symbols.some((one) => one.name === 'pxPortUpdateCoprocOwner')) {
+        passed = await found.letPass(state.pc);
+        ({ state } = found);
       }
       if (found.cache?.on || found.variables?.on) stayAwake();
-      return { state, points: found.points, ...(found.elf && { fits: found.other ? false : found.fits }), tracing: found.trace !== null, cache: found.cache?.report(have) ?? null, variables: found.variables?.report(haveVariables) ?? null, log: found.takeLog() };
+      return { state, passed, points: found.points, ...(found.elf && { fits: found.other ? false : found.fits }), tracing: found.trace !== null, cache: found.cache?.report(have) ?? null, variables: found.variables?.report(haveVariables) ?? null, log: found.takeLog() };
     },
 
     close: ({ id }) => alone(async () => {
