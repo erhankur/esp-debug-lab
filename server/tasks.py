@@ -37,10 +37,7 @@ def waits(task):
     forever = int(task['xStateListItem']['pxContainer']) == int(gdb.parse_and_eval('&xSuspendedTaskList'))
     return dict(mutex=place, holder=int(queue['u']['xSemaphore']['xMutexHolder']), forever=forever)
 def state(task, name):
-    names = [one.name for one in task.type.fields()]
-    core = int(task['xCoreID']) if 'xCoreID' in names else 0
-    if 'uxCoreAffinityMask' in names:
-        core = int(task['uxCoreAffinityMask']) - 1  # The SMP kernel has a mask, which is 1 or 2 for a single core.
+    core = int(task['xCoreID']) if any(one.name == 'xCoreID' for one in task.type.fields()) else 0
     found = dict(state=name, priority=int(task['uxPriority']), core=core if core in (0, 1) else None)
     # A task that waits without a timeout is in the same list as one that vTaskSuspend() stopped.
     notes = task['ucNotifyState']
