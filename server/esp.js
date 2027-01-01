@@ -591,6 +591,28 @@ class Esp extends OpenOcd {
     return { core, cause, value, ...await this.dump(address), live, fuses };
   }
 
+  // A task that uses the FPU for the first time comes to the panic handler too, and then goes on. With a
+  // right stack pointer the handler can deal with an illegal instruction, so this is not yet the awaited crash.
+  letPass(address) {
+    return this.ask(async () => {
+      this.sampling = true;
+      try {
+        for (const end = Date.now() + 1000; Date.now() < end; await delay(5)) {
+          const { running, pc } = await this.look();
+          if (running) continue;
+          const text = await this.within(this.send('set out {}; foreach one [target names] { append out "[$one get_reg {pc sp mcause}];" }; set out'));
+          const here = text.split(';').map((one) => (one.match(/0x[0-9a-f]+/gi) ?? []).map(Number)).filter(([at]) => at === address);
+          if (pc !== address || !here.every(([, sp, cause]) => (cause & 0xfff) === 2 && /RAM/.test(EspMap.at(this.target, sp)))) return;
+          if (!(await this.within(this.send('resume'))).startsWith('0')) return;
+          this.ran = true;
+        }
+      } finally {
+        this.sampling = false;
+        this.collect();
+      }
+    });
+  }
+
   // The RAM of a halted chip around an address, for a look at what the app keeps there, with the stack
   // pointer of each core and whether the chip stands in ROM.
   memory(address) {

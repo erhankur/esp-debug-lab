@@ -94,6 +94,7 @@ function answer(text) {
     first = '0x0'; // From here on the first core has registers too.
     return '0 mepc 0x40800dbc mcause 0x30000005 mtval 0x72657465';
   }
+  if (text.includes('get_reg {pc sp mcause}')) return `0 pc ${pc} sp 0x72657465 mcause 0x30000005`;
   if (text.includes('get_reg {pc')) return `0 ${[first, process.env.STAND_IN_LIVE ?? ''].map((pc) => `core ${pc && Array.from({ length: 32 }, (_, index) => `x${index} ${index ? '0x40803180' : pc}`).join('\n')}`).join('\n')}`;
   // The two scripts of the search for hotspots. In every other sample the cache misses much.
   if (text.includes('debug_reason')) {

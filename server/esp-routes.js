@@ -888,9 +888,14 @@ function createEsp(place) {
     },
 
     // The page asks this again and again, so it does not count as use. A monitor that runs does.
-    async state({ id, have, haveVariables }) {
+    // `awaited` says that the app runs until the crash before a lockup.
+    async state({ id, have, haveVariables, awaited }) {
       const found = current(id);
-      const state = await found.current();
+      let state = await found.current();
+      if (awaited && !state.running && state.pc === addressOf(found.symbols ?? [], '_panic_handler')) {
+        await found.letPass(state.pc);
+        state = await found.current();
+      }
       if (found.cache?.on || found.variables?.on) stayAwake();
       return { state, points: found.points, ...(found.elf && { fits: found.other ? false : found.fits }), tracing: found.trace !== null, cache: found.cache?.report(have) ?? null, variables: found.variables?.report(haveVariables) ?? null, log: found.takeLog() };
     },

@@ -10,7 +10,7 @@ const path = require('node:path');
 
 const { LogReader, Traffic, memoryInstruction, registerName } = require('../web/esp-traffic.js');
 const { checkSignals } = require('./signals.js');
-const { checkCommand, find, installed, readHelp } = require('../server/esp.js');
+const { Esp, checkCommand, find, installed, readHelp } = require('../server/esp.js');
 const EspMap = require('../web/esp-map.js');
 const { addressOf, codeInRam } = require('../server/program.js');
 const { createServer } = require('../server/server.js');
@@ -495,6 +495,21 @@ test('a crash is explained from the halted target, or else from what the app pri
   } finally {
     for (const one of ['STAND_IN_CRASH', 'STAND_IN_TASKS', 'STAND_IN_LIVE', 'ESP_DEBUG_LAB_PYTHON']) delete process.env[one];
   }
+});
+
+test('the first use of the FPU is not the crash before a lockup', async () => {
+  // Each stop has the pc, the stack pointer and the cause of both cores. The first two are from an ESP32-S31.
+  const run = async (...stops) => {
+    let resumed = 0;
+    const esp = { target: 'esp32s31', ask: (work) => work(), within: (one) => one, collect() {}, look: async () => ({ running: false, pc: 0x2f000100 }),
+      send: async (text) => (text === 'resume' ? `0 ${++resumed}` : `0 ${stops[resumed].map(([pc, sp, cause]) => `pc ${pc}\nsp ${sp}\nmcause ${cause}`).join(';')};`) };
+    await Esp.prototype.letPass.call(esp, 0x2f000100);
+    return resumed;
+  };
+  const [fpu, lockup, idle] = [['0x2f000100', '0x2f02c890', '0x38000002'], ['0x2f000100', '0x72657465', '0x38000005'], ['0x2f0056c2', '0x2f010000', '0x00000000']];
+  assert.equal(await run([fpu, idle], [idle, fpu], [lockup, idle]), 2);
+  assert.equal(await run([fpu, lockup]), 0, 'the other core stands before its lockup');
+  assert.equal(await run([['0x2f000100', '0x72657465', '0x38000002'], idle]), 0);
 });
 
 test('the heap of a halted app is read', async () => {

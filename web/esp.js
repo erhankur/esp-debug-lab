@@ -1882,7 +1882,6 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     }
     panicked = address;
     sayCrash('The app runs until the next exception, and is explained then.');
-    if (!state.running) setTimeout(caught);
   }
   async function caught() {
     if (!session || busy || state?.running !== false || state.pc !== awaited?.address) return;
@@ -2147,7 +2146,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
     watching = true;
     const mine = session;
     try {
-      const answer = await ask('state', { id: mine.id, have: have(), haveVariables: haveVariables() });
+      const answer = await ask('state', { id: mine.id, have: have(), haveVariables: haveVariables(), awaited: awaited !== null });
       if (session !== mine) return;
       terminal.log(answer.log);
       hearCache(answer.cache);
