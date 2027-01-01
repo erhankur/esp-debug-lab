@@ -112,7 +112,8 @@ const SessionFile = {};
     for (const it of groups) it.text = renamed[it.text] ?? it.text;
   }
   const renamed = { __proto__: null, 'ask the hart to halt': 'request hart halt', 'ask the hart to run': 'request hart resume', 'ask whether the hart runs': 'read hart state', 'make memory writes visible (fence)': 'execute fence',
-    'read register CSR 0xc22': 'read register vlenb', 'read register CSR 0xfb0': 'read register mtopi' };
+    'read register CSR 0xc22': 'read register vlenb', 'read register CSR 0xfb0': 'read register mtopi',
+    'write 0x14': 'write hawindowsel', 'write 0x15': 'write hawindow' };
 
   const isSize = (one) => isCount(one) && one > 0;
   const deepest = 1000; // The flame graph goes down call by call.

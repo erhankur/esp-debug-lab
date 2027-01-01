@@ -77,6 +77,8 @@ const debugRegisters = {
       ['version', 3, 0, 'The version of the transport. 1 means the debug specification 0.13 or 1.0.'],
     ],
   },
+  hawindowsel: { about: 'Which 32 harts hawindow shows. 0 is hart 0 to 31.' },
+  hawindow: { about: 'One bit for each hart. With hasel in dmcontrol, a request goes to all of them at once.' },
   dmcs2: {
     about: 'Puts harts into groups. All harts of a halt group halt when one of them does.',
     fields: [

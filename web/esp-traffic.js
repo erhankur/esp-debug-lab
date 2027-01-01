@@ -57,7 +57,7 @@ const { next, shiftDr, shiftIr } = typeof Jtag === 'undefined' ? require('./jtag
 const fill = 'fill'; // Stands for a bit that only fills up a byte.
 const irLength = 5; // All chips of Espressif use this length.
 const instructions = { 1: 'IDCODE', 16: 'dtmcs', 17: 'dmi', 31: 'BYPASS' };
-const registers = { 4: 'data0', 5: 'data1', 16: 'dmcontrol', 17: 'dmstatus', 18: 'hartinfo', 22: 'abstractcs', 23: 'command', 24: 'abstractauto',
+const registers = { 4: 'data0', 5: 'data1', 16: 'dmcontrol', 17: 'dmstatus', 18: 'hartinfo', 20: 'hawindowsel', 21: 'hawindow', 22: 'abstractcs', 23: 'command', 24: 'abstractauto',
   ...Object.fromEntries(Array.from({ length: 16 }, (_, index) => [32 + index, `progbuf${index}`])), 50: 'dmcs2', 56: 'sbcs', 57: 'sbaddress0', 60: 'sbdata0', 64: 'haltsum0' };
 
 // Bits in the order they were sent, as a number. It is null if one of them is not known.
@@ -348,6 +348,7 @@ class Work {
   forget() {
     this.program = [];
     this.hart = null;
+    this.window = 0; // The harts that hawindow chooses, one bit for each.
     this.known = {}; // Values that the debugger put into registers, for each hart.
     this.data = null;
     this.address = null;
@@ -402,8 +403,9 @@ class Work {
   }
 
   // Only a chip with several harts needs the number.
-  which() {
-    return this.hart ? `hart ${this.hart}` : 'hart';
+  which(data = 0) {
+    const many = data >>> 26 & 1 ? Array.from({ length: 32 }, (_, hart) => hart).filter((hart) => hart === this.hart || this.window >>> hart & 1) : [];
+    return many.length > 1 ? `harts ${many.join(', ')}` : this.hart ? `hart ${this.hart}` : 'hart';
   }
 
   item(item, index) {
@@ -429,6 +431,7 @@ class Work {
     const { register, write, data } = item;
     // The debug module did not do what it refused, or what came while it was busy.
     const refused = Boolean(item.answer?.op);
+    if (register === 'hawindow' && write && !refused) this.window = data;
     if (/^progbuf\d/.test(register) && write) {
       if (!refused) {
         this.program = [...this.program];
@@ -457,7 +460,7 @@ class Work {
       const last = this.hart;
       if (!refused) this.hart = hartOf(data);
       const select = last !== null && this.hart !== null && this.hart !== last;
-      const ask = data >>> 31 ? `request ${this.which()} halt` : data >>> 30 & 1 ? `request ${this.which()} resume` : null;
+      const ask = data >>> 31 ? `request ${this.which(data)} halt` : data >>> 30 & 1 ? `request ${this.which(data)} resume` : null;
       if (!ask && !(data >>> 1 & 1) && !select && now?.kind === 'control') now.items.push(...this.before.splice(0));
       else this.begin('control', 'control', ask ?? (data >>> 1 & 1 ? 'reset the chip' : select ? `select hart ${this.hart}` : 'set up the debug module'));
     } else if (register === 'dmstatus') {

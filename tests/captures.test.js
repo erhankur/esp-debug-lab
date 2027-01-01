@@ -311,6 +311,8 @@ test('each hart has its own registers, and the steps name it', () => {
   const steps = (...items) => new Traffic().work.take([access('progbuf0', true, 0x42483), access('dmcontrol', true, 0x80000001), ...items]).map((one) => one.text);
   assert.deepEqual(steps(...put, access('dmcontrol', true, 0x80010001), access('dmstatus', false, 0), load, access('dmcontrol', true, 1), access('dmstatus', false, 0), load),
     ['request hart halt', 'write register s0 = 0x40800000', 'request hart 1 halt', 'read memory', 'select hart 0', 'read memory 0x40800000']);
+  // The ESP32-S31 halts both cores with one write.
+  assert.deepEqual(steps(access('hawindow', true, 3), access('dmcontrol', true, 0x84000001), access('dmcontrol', true, 0x80000001)).slice(1), ['write hawindow', 'request harts 0, 1 halt', 'request hart halt']);
   // OpenOCD counts the harts with a number that no hart has.
   assert.deepEqual(steps(access('dmcontrol', true, 0x03ffffc1), access('dmcontrol', false, 0x03ffffc1), access('dmcontrol', true, 1)).filter((text) => /select/.test(text)), []);
 });
