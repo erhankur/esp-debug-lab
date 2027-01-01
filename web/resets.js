@@ -29,14 +29,15 @@ const Resets = {};
     const same = after.length > 0 && !after.some((one) => wentOn.test(one)); // The reset belongs to the crash.
     const kind = bad && kindOf(bad.code, bad.name);
     const guarded = /watchdog|loop/.test(kind) && same;
-    if (bad && !(guarded && after.some((one) => ended.test(one)))) {
+    const done = after.some((one) => ended.test(one));
+    if (bad && !(guarded && done)) {
       let times = 1;
       while (boots[last - times]?.code === bad.code) times += 1;
       const pcs = all.slice(bad.at + 1, bad.at + 4).flatMap((one) => /^(?:Core\d )?Saved PC: *(0x[0-9a-f]+)/i.exec(one)?.[1] ?? []);
       // The panic handler starts this watchdog itself, so that it cannot hang.
       // The task watchdog can print registers without a panic.
-      const cut = guarded && !all.slice(Math.max(0, crash - 3), crash + 1).some((one) => /^Print CPU \d/.test(one));
-      signs.reset = { kind: cut ? 'cut' : kind, name: bad.name, times: cut ? 1 : times, pcs };
+      const cut = guarded && !all.slice(Math.max(0, crash - 3), crash + 1).some((one) => /\bPrint CPU \d/.test(one));
+      signs.reset = { kind: cut ? 'cut' : kind, name: bad.name, times: cut ? 1 : times, pcs, ...(crash >= 0 && (!same || done) && { later: true }) };
     }
     const low = all.findLastIndex((one) => one.includes(brownout));
     if (low > crash && low > (bad?.at ?? -1)) signs.reset = { kind: 'power', name: brownout, times: 1, pcs: [] };

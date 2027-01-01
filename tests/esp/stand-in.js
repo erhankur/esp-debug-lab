@@ -128,7 +128,7 @@ function answer(text) {
   if (/set lab_set 0/.test(text)) {
     const kept = points.filter((one) => !text.includes(`rbp ${one.at}`));
     const set = [...text.matchAll(/catch \{bp (\w+) (\d) hw\}/g)].map(([, at, size]) => ({ at, size, hard: true }));
-    counts = `${set.length} ${points.filter((one) => !one.hard && !kept.includes(one)).length} 0`;
+    counts = `${set.length} ${points.filter((one) => !one.hard && !kept.includes(one)).length} ${process.env.STAND_IN_STUCK ? 1 : 0}`;
     points = [...kept, ...set];
     state = /\{!\$lab_bad\} \{resume|\{1 && !\$lab_bad/.test(text) ? 'running' : 'halted';
     return '0 ';

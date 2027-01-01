@@ -599,8 +599,16 @@ test('breakpoints are listed, checked and taken back', async () => {
   assert.match((await ask('find')).left, /left halted/);
   assert.doesNotMatch(fs.readFileSync(report, 'utf8'), /resume/);
   fs.rmSync(report);
-  delete process.env.STAND_IN_STUCK;
   delete process.env.STAND_IN_END;
+  // The page resumes the target only after a reset that worked.
+  const spoilt = await ask('connect', { board: (await ask('find')).boards[0].id });
+  await ask('command', { id: spoilt.id, command: 'halt' });
+  await ask('command', { id: spoilt.id, command: 'bp 0x40800dbe 2' });
+  const bad = await ask('command', { id: spoilt.id, command: 'reset halt' });
+  assert.equal(bad.failed, true);
+  assert.match(bad.output.at(-1).text, /stays halted/);
+  await ask('close', { id: spoilt.id });
+  delete process.env.STAND_IN_STUCK;
 });
 
 test('a chip that halts without a command is noticed', async () => {

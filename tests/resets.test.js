@@ -20,7 +20,9 @@ test('only a reset that is no normal one is explained', () => {
   assert.deepEqual(signs(boot('1', 'POWERON'), lockup, lockup, boot('c', 'SW_CPU')), { reset: { kind: 'lockup', name: 'CPU_LOCKUP', times: 2, pcs: ['0x40800102'] } });
   assert.equal(signs(lockup, abort, 'Rebooting...'), undefined, 'the crash came later');
   assert.equal(signs(boot('f', 'BROWNOUT')).reset.kind, 'power');
-  assert.equal(signs(abort, 'Rebooting...', lockup).reset.kind, 'lockup', 'the panic handler was done before');
+  const { reset } = signs(abort, 'Rebooting...', lockup);
+  assert.deepEqual([reset.kind, reset.later], ['lockup', true], 'the panic handler was done before');
+  assert.match(Crash.draw({ from: 'dump', tool: 'x', text: 'Crash: abort', signs: { reset } }), /printed before this reset/);
   assert.match(draw(signs('E (512) BOD: Brownout detector was triggered', boot('3', 'SW_SYS'))), /too low.*ESP-IDF printed/s);
   assert.match(draw(signs(boot('10', 'RTC_WDT_SYS'))), /hardware watchdog reset the chip.*RTC_WDT_SYS/s);
   assert.match(draw(signs(lockup), true), /data-before/);
@@ -41,7 +43,7 @@ test('a watchdog that cut the panic handler off is not one that fired in the app
   assert.equal(signs(abort, boot('10', 'RTC_WDT_SYS')).reset.kind, 'cut');
   const { reset, watchdog } = signs(late('IDLE0').replace('CPU 0: IDLE', 'CPU 0: main').replace('Aborting', 'Print CPU 0 (current core) registers'), 'Core  0 register dump:', 'I (20309) app: still here', boot('10', 'RTC_WDT_SYS'));
   assert.deepEqual([reset.kind, watchdog.late[0].task], ['watchdog', 'IDLE0'], 'by default the task watchdog only prints');
-  assert.equal(signs('Print CPU 0 (current core) registers', 'Core  0 register dump:', boot('10', 'RTC_WDT_SYS')).reset.kind, 'watchdog');
+  assert.equal(signs('E (10309) task_wdt: Print CPU 0 (current core) registers', 'Core  0 register dump:', boot('10', 'RTC_WDT_SYS')).reset.kind, 'watchdog');
   assert.equal(signs(abort, 'CPU halted.', boot('10', 'RTC_WDT_SYS')).reset.kind, 'watchdog');
   for (const end of ['Rebooting...', '================= CORE DUMP END =================']) assert.equal(signs(abort, end, boot('c', 'SW_CPU')), undefined);
   assert.equal(signs(abort, 'Rebooting...', boot('c', 'SW_CPU'), boot('10', 'RTC_WDT_SYS')).reset.kind, 'watchdog');

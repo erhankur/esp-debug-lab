@@ -332,6 +332,12 @@ drive(server, 'Capture', async ({ send, run, press, size, visit, until, shoot })
     assert.match(await text('crash-found'), /The CPU locked up.*CPU_LOCKUP 3 times/s);
     assert.deepEqual([await text('next'), await run('document.getElementById("crash-elf").hidden'), await run('document.querySelector("[data-before]")')], ['', true, null]);
     await shoot('log-lockup', false);
+    // A log can have a core dump and, after it, another reset.
+    await open(file('both.log', `abort() was called at PC 0x40800dbe on core 0\n== CORE DUMP START ==\n${fs.readFileSync(dump).toString('base64')}\n== CORE DUMP END ==\nRebooting...\nrst:0x1a (CPU_LOCKUP),boot:0x18\n`), 'capture');
+    assert.match(await text('crash-found'), /The CPU locked up/);
+    assert.deepEqual([await text('problem'), await run('document.getElementById("crash-elf").hidden')], ['', false]);
+    await open(app, 'file');
+    assert.match(await text('crash-found'), /The CPU locked up.*printed before this reset.*by esp-coredump/s);
     await open(dump, 'capture');
     assert.deepEqual([await text('problem'), await text('name'), await text('crash-found')], ['', 'field.elf', '']);
     assert.match(await text('next'), /Add the ELF file/);

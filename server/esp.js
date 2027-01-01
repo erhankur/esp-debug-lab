@@ -14,6 +14,7 @@ const { CacheMonitor } = require('./cache.js');
 
 const hex = (value) => `0x${value.toString(16).padStart(8, '0')}`;
 const several = (number, what) => `${number} ${what}${number === 1 ? '' : 's'}`;
+const damaged = 'OpenOCD could not put the code in the RAM back, so the target stays halted. Press Reset and run.';
 const now = () => Number(process.hrtime.bigint() / 1000n);
 // The commands that OpenOCD's help lists. A command has as many words as its place in the
 // tree is deep, and what follows is its usage. Text belongs to the command above it.
@@ -383,7 +384,7 @@ class Esp extends OpenOcd {
       mine.length > set && `ESP Debug Lab could not set ${several(mine.length - set, 'hardware trigger')} again after the reset.`,
       off && `ESP Debug Lab removed ${several(off, 'software breakpoint')}, since the reset loads the RAM anew.`,
       soft > off && `ESP Debug Lab could not remove ${several(soft - off, 'software breakpoint')} after the reset.`,
-      bad && 'OpenOCD could not put the code in the RAM back, so the target stays halted. Press Reset and run.',
+      bad && damaged,
     ].filter(Boolean);
   }
 
@@ -656,6 +657,7 @@ class Esp extends OpenOcd {
     const recorded = await this.verify(await this.record(command, true, anew ? `${runs ? 'reset halt' : command}; ${anew.off}; ${anew.on}; ${runs ? 'if {!$lab_bad} {resume}' : 'set lab_end {}'}` : command));
     // Other commands can reset the chip on their way, such as program_esp.
     const said = !anew && this.fell ? await this.recover() : anew && !recorded.failed ? await this.done(anew) : [];
+    if (said.includes(damaged)) recorded.failed = true; // Nothing may resume the target after that.
     recorded.output.push(...said.map((text) => ({ level: 'Info', text })));
     const [, level] = /^debug_level (\d)$/.exec(command) ?? [];
     if (level && !recorded.failed) this.level = Number(level);

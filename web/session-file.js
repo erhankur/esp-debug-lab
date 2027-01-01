@@ -201,7 +201,7 @@ const SessionFile = {};
   const isWatchdog = (one) => isObject(one) && areSome(one.running, watched)
     && (one.kind === 'task' ? areSome(one.late, watched) && maybe(texts)(one.ready) : one.kind === 'interrupt' && ['critical', 'interrupt', 'off'].includes(one.inside));
   const isSigns = (one) => isObject(one) && has(one, { watchdog: maybe(isWatchdog), unsaved: maybe((it) => isObject(it) && ['space', 'none', 'kept', 'failed'].includes(it.kind) && maybe(isCount)(it.size)),
-    reset: maybe((it) => isObject(it) && ['lockup', 'loop', 'power', 'cut', 'watchdog'].includes(it.kind) && isText(it.name) && isCount(it.times) && texts(it.pcs)) });
+    reset: maybe((it) => isObject(it) && ['lockup', 'loop', 'power', 'cut', 'watchdog'].includes(it.kind) && isText(it.name) && isCount(it.times) && texts(it.pcs) && maybe(isBool)(it.later)) });
 
   // The tasks of a crash and the code of their calls.
   function checkCode(one) {

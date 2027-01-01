@@ -37,12 +37,14 @@ def waits(task):
     forever = int(task['xStateListItem']['pxContainer']) == int(gdb.parse_and_eval('&xSuspendedTaskList'))
     return dict(mutex=place, holder=int(queue['u']['xSemaphore']['xMutexHolder']), forever=forever)
 def state(task, name):
-    # The SMP kernel has a mask of cores in its place.
     names = [one.name for one in task.type.fields()]
-    core = int(task['xCoreID']) if 'xCoreID' in names else None if 'uxCoreAffinityMask' in names else 0
+    core = int(task['xCoreID']) if 'xCoreID' in names else 0
+    if 'uxCoreAffinityMask' in names:
+        core = int(task['uxCoreAffinityMask']) - 1  # The SMP kernel has a mask, which is 1 or 2 for a single core.
     found = dict(state=name, priority=int(task['uxPriority']), core=core if core in (0, 1) else None)
     # A task that waits without a timeout is in the same list as one that vTaskSuspend() stopped.
-    if name == 'suspended' and (int(task['xEventListItem']['pxContainer']) or int(task['ucNotifyState'][0]) == 1):
+    notes = task['ucNotifyState']
+    if name == 'suspended' and (int(task['xEventListItem']['pxContainer']) or any(int(notes[at]) == 1 for at in range(notes.type.range()[1] + 1))):
         found.update(state='blocked')
     if name.startswith('delayed'):
         found.update(state='delayed', ticks=(int(task['xStateListItem']['xItemValue']) - int(gdb.parse_and_eval('xTickCount'))) & 0xffffffff)

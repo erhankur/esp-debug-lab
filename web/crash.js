@@ -276,7 +276,7 @@ const Crash = {};
     if (!report) return '';
     const { escape } = DebugWords;
     const { from, tool, text, info, core, trace, left, damage, by: writer, signs = {} } = report;
-    const restarted = signs.reset ? Words.reset(signs.reset, live) : '';
+    const restarted = signs.reset ? `${Words.reset(signs.reset, live)}${signs.reset.later && from !== 'log' && from !== 'halt' ? '<p class="note">The crash below was printed before this reset and can have another cause.</p>' : ''}` : '';
     const unsaved = signs.unsaved ? Words.unsaved(signs.unsaved) : '';
     if (from === 'log') return `${restarted}${signs.watchdog ? Words.watchdog(signs.watchdog) : ''}${unsaved}`;
     const byOf = (what, tcb) => [writer ?? []].flat().find((one) => (one.of ?? 'heap') === what && one.tcb === tcb) ?? null;

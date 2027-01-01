@@ -1987,7 +1987,7 @@ ${file ? `<h4>The USB call</h4>${facts(one, index)}<p class="note">Both times ar
   function sayCrash(text = 'From the core dump in the UART console, or else from the halted target, with the tools of ESP-IDF.', bad = false) {
     $('crash-how').textContent = text;
     $('crash-how').classList.toggle('bad', bad);
-    $('crash-elf').hidden = field ? crashed !== null && !(crashed.from === 'log' && field.panic.panic) : !(bad && (fits === undefined || fits === false));
+    $('crash-elf').hidden = field ? crashed !== null && !(crashed.from === 'log' && (!field.panic || field.panic.panic)) : !(bad && (fits === undefined || fits === false));
   }
   sayCrash();
 
